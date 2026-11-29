@@ -110,7 +110,7 @@ export default function OnlineWorkspaceLayoutClient({
   const wellnessHref = withImpersonation(mode === "general" ? "/attendant/wellness" : "/attendant/online/wellness");
   const earningsHref = mode === "general" ? dashboardHref : withImpersonation("/attendant/online/earnings");
   const branch = shops.find((shop) => shop.platform === "POS");
-  const branchDashboardHref = branch ? withImpersonation(`/attendant/mombasa?shopId=${encodeURIComponent(branch.id)}`) : "";
+  const branchDashboardHref = branch ? withImpersonation(`/attendant/stock?shopId=${encodeURIComponent(branch.id)}`) : "";
   const reportParams = new URLSearchParams();
   if (impersonateId) reportParams.set("impersonateId", impersonateId);
   const reportQuery = reportParams.toString();

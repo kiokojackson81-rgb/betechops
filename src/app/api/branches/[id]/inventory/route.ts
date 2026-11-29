@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { recordBranchStockMovement } from "@/lib/branchInventory";
+import { recordBranchStockMovement, syncBranchSaleStock } from "@/lib/branchInventory";
 
 const movementSchema = z.object({
   productId: z.string().min(1),
   quantity: z.coerce.number().int().min(1).max(100000),
   setQuantity: z.coerce.number().int().min(0).max(100000).optional(),
-  type: z.enum(["RECEIVE", "ADJUSTMENT", "TRANSFER_IN", "TRANSFER_OUT"]),
+  type: z.enum(["RECEIVE", "ADJUSTMENT", "TRANSFER_IN", "TRANSFER_OUT", "SALE"]),
+  receiptNumber: z.string().trim().max(120).optional(),
   note: z.string().trim().max(500).optional(),
 });
 
@@ -30,7 +31,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRole(["ADMIN", "SUPERVISOR"]);
+  const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]);
   if (!auth.ok) return auth.res;
   const { id } = await params;
   if (!await getBranch(id)) return NextResponse.json({ error: "Branch not found" }, { status: 404 });
@@ -40,7 +41,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
   try {
     const actorId = await getActorId();
+    const isPrivileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
+    const assigned = actorId ? await prisma.userShop.findUnique({ where: { userId_shopId: { userId: actorId, shopId: id } }, select: { id: true } }) : null;
+    if (!isPrivileged && !assigned) return NextResponse.json({ error: "You are not assigned to this branch" }, { status: 403 });
+    if (!isPrivileged && parsed.data.type !== "SALE") return NextResponse.json({ error: "Only supervisors can receive, transfer, or adjust branch stock" }, { status: 403 });
+    if (parsed.data.type === "SALE" && !parsed.data.receiptNumber) return NextResponse.json({ error: "Receipt number is required for a stock deduction" }, { status: 400 });
     const inventory = await prisma.$transaction(async (tx) => {
+      if (parsed.data.type === "SALE") {
+        await syncBranchSaleStock(tx, { shopId: id, productId: product.id, quantity: parsed.data.quantity, reference: `RECEIPT:${parsed.data.receiptNumber}`, actorId });
+        return tx.branchInventory.findUnique({ where: { shopId_productId: { shopId: id, productId: product.id } } });
+      }
       const current = await tx.branchInventory.findUnique({ where: { shopId_productId: { shopId: id, productId: product.id } }, select: { quantity: true } });
       const signedQuantity = parsed.data.setQuantity !== undefined
         ? parsed.data.setQuantity - (current?.quantity ?? 0)
