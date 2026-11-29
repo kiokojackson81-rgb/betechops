@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { BarChart3, ClipboardList, FileText, HeartPulse, Package, PhoneCall, ReceiptText, WalletCards } from "lucide-react";
 
 const cardClass = "group rounded-3xl border border-white/10 bg-slate-900/75 p-5 transition hover:-translate-y-0.5 hover:border-emerald-400/45 hover:bg-slate-900";
 
-export default function MombasaStaffDashboard() {
+function MombasaStaffDashboardContent() {
   const searchParams = useSearchParams();
   const impersonateId = searchParams.get("impersonateId");
   const shopId = searchParams.get("shopId");
@@ -33,4 +34,8 @@ export default function MombasaStaffDashboard() {
     <section><h2 className="mb-3 text-lg font-semibold">Daily tools</h2><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{tools.map(({ label, detail, href, icon: Icon }) => <Link key={label} href={href} className={cardClass}><Icon className="h-6 w-6 text-emerald-300"/><h3 className="mt-4 font-semibold">{label}</h3><p className="mt-1 text-sm text-slate-400">{detail}</p><span className="mt-4 inline-block text-sm font-semibold text-emerald-200">Open →</span></Link>)}</div></section>
     <section className="grid gap-4 sm:grid-cols-3"><Link href={withIdentity("/marketing/earnings")} className={cardClass}><h2 className="font-semibold">Earnings & payroll</h2><p className="mt-2 text-sm text-slate-400">Commission and payroll status</p></Link><a href={withIdentity("/api/attendant/daily-report/performance-receipt/pdf")} className={cardClass}><h2 className="font-semibold">Performance report</h2><p className="mt-2 text-sm text-slate-400">Download daily performance PDF</p></a><a href={withIdentity("/api/attendant/payslip")} className={cardClass}><h2 className="font-semibold">Download payslip</h2><p className="mt-2 text-sm text-slate-400">Latest payroll statement</p></a></section>
   </main>;
+}
+
+export default function MombasaStaffDashboard() {
+  return <Suspense fallback={<main className="min-h-screen bg-slate-950 p-8 text-slate-300">Loading Mombasa workspace…</main>}><MombasaStaffDashboardContent /></Suspense>;
 }
