@@ -13,12 +13,14 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [manualName, setManualName] = useState(""); const [manualSku, setManualSku] = useState(""); const [manualPrice, setManualPrice] = useState("0");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true); setMessage(null);
     try {
-      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId, quantity: Math.max(1, Number(quantity)), type: type === "SET" ? "ADJUSTMENT" : type, setQuantity: type === "SET" ? Number(quantity) : undefined, note }) });
+      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: manual ? undefined : productId, manualProduct: manual ? { name: manualName, sku: manualSku || undefined, sellingPrice: Number(manualPrice) } : undefined, quantity: Math.max(1, Number(quantity)), type: type === "SET" ? "ADJUSTMENT" : type, setQuantity: type === "SET" ? Number(quantity) : undefined, note }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Stock update failed");
       const product = products.find((item) => item.id === productId);
@@ -29,7 +31,7 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
         });
       }
       setMessage("Stock movement saved.");
-      setQuantity("1"); setNote("");
+      setQuantity("1"); setNote(""); if (manual) { setManualName(""); setManualSku(""); setManualPrice("0"); }
     } catch (error) { setMessage(error instanceof Error ? error.message : "Stock update failed"); }
     finally { setSaving(false); }
   }
@@ -37,11 +39,12 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
   return <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
     <div className="flex flex-wrap items-baseline justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Independent inventory</p><h2 className="mt-1 text-xl font-semibold text-white">Branch stock</h2></div><span className="text-sm text-slate-400">{rows.length} stocked products</span></div>
     <form onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
-      <select required value={productId} onChange={(e) => setProductId(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-2"><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select>
+      {!manual ? <select required value={productId} onChange={(e) => setProductId(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-2"><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select> : <><input required value={manualName} onChange={e=>setManualName(e.target.value)} placeholder="Manual product name" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/><input value={manualSku} onChange={e=>setManualSku(e.target.value)} placeholder="SKU (optional)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/></>}
       <select value={type} onChange={(e) => setType(e.target.value as typeof type)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"><option value="RECEIVE">Receive stock</option><option value="TRANSFER_IN">Transfer in</option><option value="TRANSFER_OUT">Transfer out</option><option value="ADJUSTMENT">Manual entry / adjustment</option><option value="SET">Set exact stock level</option></select>
       <input required min={type === "SET" ? "0" : "1"} type="number" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm" />
       <button disabled={saving || !productId} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">{saving ? "Saving…" : "Record stock"}</button>
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery note / reason (optional)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-5" />
+      <button type="button" onClick={()=>setManual(!manual)} className="text-left text-sm font-semibold text-cyan-200">{manual ? "← Use catalogue product" : "+ Manual item not in catalogue"}</button>{manual ? <input type="number" min="0" value={manualPrice} onChange={e=>setManualPrice(e.target.value)} placeholder="Selling price" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/> : null}
     </form>
     {message ? <p className="mt-3 text-sm text-amber-200">{message}</p> : null}
     <div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Product</th><th className="pb-2">SKU</th><th className="pb-2 text-right">In stock</th><th className="pb-2 text-right">Selling price</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className="border-b border-white/5"><td className="py-3 font-medium text-white">{row.product.name}</td><td className="py-3 text-slate-400">{row.product.sku}</td><td className={`py-3 text-right font-semibold ${row.quantity <= row.minStockLevel ? "text-rose-300" : "text-emerald-300"}`}>{row.quantity}</td><td className="py-3 text-right text-slate-300">KES {Number(row.product.sellingPrice).toLocaleString()}</td></tr>)}{!rows.length ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">No stock has been received into this branch yet.</td></tr> : null}</tbody></table></div>

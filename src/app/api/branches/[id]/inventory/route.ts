@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { recordBranchStockMovement, syncBranchSaleStock } from "@/lib/branchInventory";
 
 const movementSchema = z.object({
-  productId: z.string().min(1),
+  productId: z.string().min(1).optional(),
+  manualProduct: z.object({ name: z.string().trim().min(2).max(255), sku: z.string().trim().max(80).optional(), sellingPrice: z.coerce.number().min(0).max(10000000) }).optional(),
   quantity: z.coerce.number().int().min(1).max(100000),
   setQuantity: z.coerce.number().int().min(0).max(100000).optional(),
   type: z.enum(["RECEIVE", "ADJUSTMENT", "TRANSFER_IN", "TRANSFER_OUT", "SALE"]),
@@ -37,8 +38,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!await getBranch(id)) return NextResponse.json({ error: "Branch not found" }, { status: 404 });
   const parsed = movementSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  const product = await prisma.product.findUnique({ where: { id: parsed.data.productId }, select: { id: true } });
-  if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  let product = parsed.data.productId ? await prisma.product.findUnique({ where: { id: parsed.data.productId }, select: { id: true } }) : null;
+  if (!product && parsed.data.manualProduct) {
+    const rawSku = parsed.data.manualProduct.sku || `MANUAL-${Date.now().toString(36).toUpperCase()}`;
+    let sku = rawSku.toUpperCase().replace(/[^A-Z0-9-]/g, "-"); let suffix = 1;
+    while (await prisma.product.findUnique({ where: { sku }, select: { id: true } })) { sku = `${rawSku}-${suffix++}`; }
+    product = await prisma.product.create({ data: { sku, name: parsed.data.manualProduct.name, category: "pos", sellingPrice: parsed.data.manualProduct.sellingPrice, isActive: true } });
+  }
+  if (!product) return NextResponse.json({ error: "Choose a product or add a manual item" }, { status: 400 });
   try {
     const actorId = await getActorId();
     const isPrivileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
