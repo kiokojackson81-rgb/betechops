@@ -6,18 +6,21 @@ export default function UserPicker({ onSelect, placeholder }: { onSelect: (u: { 
   const [results, setResults] = useState<Array<{ id: string; name: string; email?: string }>>([]);
   const [open, setOpen] = useState(false);
 
+  async function loadUsers(query: string) {
+    try {
+      const res = await fetch(`/api/users/search?q=${encodeURIComponent(query)}`);
+      if (!res.ok) return setResults([]);
+      const j = await res.json();
+      setResults(j || []);
+      setOpen(true);
+    } catch {
+      setResults([]);
+    }
+  }
+
   useEffect(() => {
-    if (!q) return setResults([]);
     const t = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/users/search?q=${encodeURIComponent(q)}`);
-        if (!res.ok) return setResults([]);
-        const j = await res.json();
-        setResults(j || []);
-        setOpen(true);
-      } catch {
-        setResults([]);
-      }
+      void loadUsers(q);
     }, 300);
     return () => clearTimeout(t);
   }, [q]);
@@ -27,18 +30,18 @@ export default function UserPicker({ onSelect, placeholder }: { onSelect: (u: { 
       <input
         value={q}
         onChange={(e) => { setQ(e.target.value); onSelect(null); }}
-        onFocus={() => q && setOpen(true)}
-        placeholder={placeholder || 'Search user by name or email'}
+        onFocus={() => { if (!open) void loadUsers(q); }}
+        placeholder={placeholder || 'Click to choose an employee, or search'}
         className="border p-1"
       />
-      {open && results.length > 0 && (
+      {open && (
         <div className="absolute z-20 bg-white border mt-1 max-h-48 overflow-auto w-full shadow">
           {results.map((r) => (
             <div key={r.id} className="p-2 hover:bg-slate-100 cursor-pointer" onClick={() => { onSelect({ id: r.id, label: `${r.name} <${r.email || ''}>` }); setOpen(false); setQ(''); }}>
               <div className="font-medium">{r.name}</div>
               <div className="text-sm text-slate-500">{r.email}</div>
             </div>
-          ))}
+          ))}{!results.length && <div className="p-2 text-sm text-slate-500">No active employees found.</div>}
         </div>
       )}
     </div>

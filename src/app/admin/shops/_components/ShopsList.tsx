@@ -127,6 +127,7 @@ export default function ShopsList({ initial }: { initial: ShopSummary[] }) {
       {openAssign && (
         <div className="p-3 border rounded">
           <h3 className="font-semibold">Assign user to shop</h3>
+          <p className="mt-1 text-sm text-slate-500">Click the employee field to choose an existing staff member, then select their branch role.</p>
           <div className="space-x-2 mt-2 flex items-center">
             <UserPicker onSelect={(u) => setSelectedUser(u)} placeholder="Search user..." />
             <select value={roleAtShop} onChange={(e) => setRoleAtShop(e.target.value)} className="border p-1 ml-2">

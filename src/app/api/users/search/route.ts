@@ -9,16 +9,15 @@ export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const q = (url.searchParams.get("q") || "").trim();
-    if (!q) return NextResponse.json([], { status: 200 });
-
     const users = await prisma.user.findMany({
       where: {
-        OR: [
+        isActive: true,
+        ...(q ? { OR: [
           { name: { contains: q, mode: "insensitive" } },
           { email: { contains: q, mode: "insensitive" } },
-        ],
+        ] } : {}),
       },
-      take: 10,
+      take: 50,
       select: { id: true, name: true, email: true },
     });
 
