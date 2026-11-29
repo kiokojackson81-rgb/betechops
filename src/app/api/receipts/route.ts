@@ -32,6 +32,7 @@ import { recordQuotationEvent } from "@/lib/quoteRequests";
 import { getSpeedafPickupStation } from "@/lib/speedafPickupStations";
 import { upsertQuoteProjectOrder, type QuoteProjectPaymentTerm } from "@/lib/quoteProjects";
 import { shouldUseGenericReceiptNotifications } from "@/lib/receiptNotificationEligibility";
+import { syncBranchSaleStock } from "@/lib/branchInventory";
 import {
   buildReceiptProjectFlow,
   getReceiptProjectCompletionDate,
@@ -1726,6 +1727,21 @@ export async function POST(req: NextRequest) {
             errorStack: (orderItemError as any)?.stack ?? undefined,
           });
           throw orderItemError;
+        }
+      }
+
+      // Physical branches own their stock. Keep one idempotent sale movement per
+      // product/order so retries and receipt edits adjust the balance correctly.
+      const branch = await tx.shop.findUnique({ where: { id: shopId }, select: { platform: true } });
+      if (branch?.platform === "POS") {
+        const quantities = new Map<string, number>();
+        for (const item of createdItems) {
+          if (item.isDeliveryFee) continue;
+          const productId = String(item.product?.id ?? item.product);
+          quantities.set(productId, (quantities.get(productId) ?? 0) + Math.max(1, Math.trunc(Number(item.quantity ?? 1))));
+        }
+        for (const [productId, quantity] of quantities) {
+          await syncBranchSaleStock(tx, { shopId, productId, quantity, reference: `ORDER:${orderUpsert.id}`, actorId: issuedById });
         }
       }
 

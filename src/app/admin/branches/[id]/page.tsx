@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import BranchInventoryPanel from "./BranchInventoryPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,13 @@ export default async function BranchWorkspacePage({ params }: { params: Promise<
   if (!branch) notFound();
 
   const receiptsHref = `/admin/receipts?shopId=${encodeURIComponent(branch.id)}`;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const [today, inventory, products] = await Promise.all([
+    prisma.order.aggregate({ where: { shopId: branch.id, createdAt: { gte: startOfToday } }, _count: { id: true }, _sum: { totalAmount: true } }),
+    prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: [{ quantity: "asc" }, { product: { name: "asc" } }] }),
+    prisma.product.findMany({ where: { category: "pos", isActive: true }, select: { id: true, name: true, sku: true }, orderBy: { name: "asc" }, take: 500 }),
+  ]);
 
   return (
     <main className="space-y-6">
@@ -31,6 +39,11 @@ export default async function BranchWorkspacePage({ params }: { params: Promise<
           <Link href="/admin/shops" className="rounded-2xl border border-white/15 px-5 py-3 text-sm font-semibold text-slate-100 transition hover:bg-white/5">Manage staff access</Link>
         </div>
       </section>
+      <section className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5"><p className="text-xs uppercase tracking-wide text-slate-400">Today’s branch sales</p><p className="mt-2 text-2xl font-semibold text-emerald-300">KES {Number(today._sum.totalAmount ?? 0).toLocaleString()}</p></div>
+        <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5"><p className="text-xs uppercase tracking-wide text-slate-400">Sales records today</p><p className="mt-2 text-2xl font-semibold text-white">{today._count.id}</p></div>
+      </section>
+      <BranchInventoryPanel branchId={branch.id} initialRows={inventory} products={products} />
     </main>
   );
 }

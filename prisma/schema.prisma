@@ -861,6 +861,8 @@ model Shop {
   marketplaceStatementDrafts MarketplaceStatementDraft[]
   jumiaShopSid               String?
   managers                   User[]                      @relation("ManagedBy")
+  branchInventories          BranchInventory[]
+  branchStockMovements       BranchStockMovement[]
 
   @@unique([platform, jumiaShopSid])
 }
@@ -1042,14 +1044,14 @@ model ShopApiConfig {
 }
 
 model Product {
-  id                          String             @id @default(cuid())
-  sku                         String             @unique
+  id                          String                @id @default(cuid())
+  sku                         String                @unique
   name                        String
   category                    String
   sellingPrice                Float
   lastBuyingPrice             Float?
   defaultWarranty             String?
-  showInShop                  Boolean            @default(false)
+  showInShop                  Boolean               @default(false)
   shopCategory                String?
   shopSubcategory             String?
   shopShortDescription        String?
@@ -1069,35 +1071,71 @@ model Product {
   brandImageUrl               String?
   tiktokVideoUrl              String?
   purchaseLink                String?
-  ecommerceVisible            Boolean            @default(false)
-  isFeatured                  Boolean            @default(false)
-  status                      String             @default("ACTIVE")
-  availabilityType            String             @default("SHOP")
-  pickupDelayDays             Int                @default(0)
+  ecommerceVisible            Boolean               @default(false)
+  isFeatured                  Boolean               @default(false)
+  status                      String                @default("ACTIVE")
+  availabilityType            String                @default("SHOP")
+  pickupDelayDays             Int                   @default(0)
   warehouseFulfillmentSource  String?
   estimatedDeliveryDays       String?
-  internationalShippingCharge Decimal?           @db.Decimal(12, 2)
+  internationalShippingCharge Decimal?              @db.Decimal(12, 2)
   supplierInfo                String?
   productType                 String?
-  posEnabled                  Boolean            @default(true)
+  posEnabled                  Boolean               @default(true)
   catalogueConfiguration      Json?
-  variableCost                Boolean            @default(false)
-  commissionEnabled           Boolean            @default(false)
-  commissionAmount            Decimal?           @db.Decimal(12, 2)
-  commissionRequiresApproval  Boolean            @default(false)
-  lipaPolePoleEnabled         Boolean            @default(false)
-  lipaPolePoleMinDeposit      Decimal?           @db.Decimal(12, 2)
+  variableCost                Boolean               @default(false)
+  commissionEnabled           Boolean               @default(false)
+  commissionAmount            Decimal?              @db.Decimal(12, 2)
+  commissionRequiresApproval  Boolean               @default(false)
+  lipaPolePoleEnabled         Boolean               @default(false)
+  lipaPolePoleMinDeposit      Decimal?              @db.Decimal(12, 2)
   lipaPolePoleMaxDays         Int?
   lipaPolePoleDefaultDays     Int?
   lipaPolePoleTerms           String?
-  minStockLevel               Int                @default(5)
-  stockQuantity               Int                @default(0)
-  isActive                    Boolean            @default(true)
-  createdAt                   DateTime           @default(now())
-  updatedAt                   DateTime           @updatedAt
+  minStockLevel               Int                   @default(5)
+  stockQuantity               Int                   @default(0)
+  isActive                    Boolean               @default(true)
+  createdAt                   DateTime              @default(now())
+  updatedAt                   DateTime              @updatedAt
   lipaPolePoleAccounts        LipaPolePole[]
   orders                      OrderItem[]
   websiteOrderItems           WebsiteOrderItem[]
+  branchInventories           BranchInventory[]
+  branchStockMovements        BranchStockMovement[]
+}
+
+/// Branch-level stock. The central Product stock is retained for backwards
+/// compatibility; physical branches use this balance for their own operations.
+model BranchInventory {
+  id            String   @id @default(cuid())
+  shopId        String
+  productId     String
+  quantity      Int      @default(0)
+  minStockLevel Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, productId])
+  @@index([shopId, quantity])
+}
+
+model BranchStockMovement {
+  id            String                  @id @default(cuid())
+  shopId        String
+  productId     String
+  quantityDelta Int
+  type          BranchStockMovementType
+  reference     String?
+  note          String?
+  actorId       String?
+  createdAt     DateTime                @default(now())
+  shop          Shop                    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product       Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, productId, createdAt])
+  @@index([shopId, reference])
 }
 
 model ProductCatalogueSettings {
@@ -1568,26 +1606,26 @@ model CommissionRecord {
 }
 
 model Receipt {
-  id                            String                   @id @default(cuid())
-  orderId                       String                   @unique
-  receiptNumber                 String?                  @unique @map("receipt_number")
+  id                            String                         @id @default(cuid())
+  orderId                       String                         @unique
+  receiptNumber                 String?                        @unique @map("receipt_number")
   docType                       DocType
-  generatedAt                   DateTime                 @default(now())
+  generatedAt                   DateTime                       @default(now())
   issuedById                    String?
-  taxRate                       Decimal?                 @db.Decimal(6, 2)
-  discount                      Decimal?                 @db.Decimal(12, 2)
-  showTax                       Boolean                  @default(false)
-  showDiscount                  Boolean                  @default(false)
-  paymentDetailsShown           Boolean                  @default(false)
+  taxRate                       Decimal?                       @db.Decimal(6, 2)
+  discount                      Decimal?                       @db.Decimal(12, 2)
+  showTax                       Boolean                        @default(false)
+  showDiscount                  Boolean                        @default(false)
+  paymentDetailsShown           Boolean                        @default(false)
   notes                         String?
   warrantyText                  String?
   totals                        Json?
   data                          Json?
-  createdAt                     DateTime                 @default(now())
+  createdAt                     DateTime                       @default(now())
   agentSales                    AgentSale[]
   convertedLipaPolePoleAccounts LipaPolePole[]
-  issuedBy                      User?                    @relation("issuedBy", fields: [issuedById], references: [id])
-  order                         Order                    @relation(fields: [orderId], references: [id])
+  issuedBy                      User?                          @relation("issuedBy", fields: [issuedById], references: [id])
+  order                         Order                          @relation(fields: [orderId], references: [id])
   files                         ReceiptFile[]
   projectNotifications          ProjectNotificationLog[]
   customerOrderNotifications    CustomerOrderNotificationLog[]
@@ -1773,24 +1811,24 @@ enum CustomerOrderNotificationChannel {
 }
 
 model CustomerOrderNotificationLog {
-  id                String                         @id @default(cuid())
+  id                String                             @id @default(cuid())
   websiteOrderId    String?
   receiptId         String?
   eventType         CustomerOrderNotificationEventType
   channel           CustomerOrderNotificationChannel
   recipientName     String?
   recipientAddress  String?
-  idempotencyKey    String                         @unique
-  status            ProjectNotificationStatus      @default(PENDING)
+  idempotencyKey    String                             @unique
+  status            ProjectNotificationStatus          @default(PENDING)
   providerMessageId String?
-  attemptCount      Int                            @default(0)
+  attemptCount      Int                                @default(0)
   errorMessage      String?
   payloadSnapshot   Json?
-  createdAt         DateTime                       @default(now())
+  createdAt         DateTime                           @default(now())
   sentAt            DateTime?
   failedAt          DateTime?
-  websiteOrder      WebsiteOrder?                  @relation(fields: [websiteOrderId], references: [id], onDelete: Cascade)
-  receipt           Receipt?                       @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  websiteOrder      WebsiteOrder?                      @relation(fields: [websiteOrderId], references: [id], onDelete: Cascade)
+  receipt           Receipt?                           @relation(fields: [receiptId], references: [id], onDelete: Cascade)
 
   @@index([websiteOrderId, createdAt])
   @@index([receiptId, createdAt])
@@ -1834,37 +1872,37 @@ model ProjectExternalAgent {
 }
 
 model WebsiteOrder {
-  id                  String             @id @default(cuid())
-  orderRef            String             @unique
-  customerUserId      String?
-  referredByAgentId   String?
-  attributionCodeUsed String?
-  customerName        String
-  customerPhone       String
-  customerLocation    String
-  customerEmail       String?
-  deliveryMethod      String
-  paymentMethod       String
-  orderType           WebsiteOrderType
-  status              WebsiteOrderStatus @default(PENDING)
-  subtotal            Decimal            @db.Decimal(12, 2)
-  deliveryFee         Decimal?           @db.Decimal(12, 2)
-  total               Decimal            @db.Decimal(12, 2)
-  notes               String?
-  source              String             @default("WEBSITE")
-  receiptId           String?            @unique
-  confirmedAt         DateTime?
-  confirmedById       String?
-  cancelledAt         DateTime?
-  metadata            Json?
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
-  confirmedBy         User?              @relation("websiteOrderConfirmedBy", fields: [confirmedById], references: [id])
-  customerUser        User?              @relation("customerWebsiteOrders", fields: [customerUserId], references: [id], onDelete: SetNull)
-  receipt             Receipt?           @relation(fields: [receiptId], references: [id], onDelete: SetNull)
-  items               WebsiteOrderItem[]
-  mpesaPayments       MpesaPayment[]
-  complaints          Complaint[]
+  id                    String                         @id @default(cuid())
+  orderRef              String                         @unique
+  customerUserId        String?
+  referredByAgentId     String?
+  attributionCodeUsed   String?
+  customerName          String
+  customerPhone         String
+  customerLocation      String
+  customerEmail         String?
+  deliveryMethod        String
+  paymentMethod         String
+  orderType             WebsiteOrderType
+  status                WebsiteOrderStatus             @default(PENDING)
+  subtotal              Decimal                        @db.Decimal(12, 2)
+  deliveryFee           Decimal?                       @db.Decimal(12, 2)
+  total                 Decimal                        @db.Decimal(12, 2)
+  notes                 String?
+  source                String                         @default("WEBSITE")
+  receiptId             String?                        @unique
+  confirmedAt           DateTime?
+  confirmedById         String?
+  cancelledAt           DateTime?
+  metadata              Json?
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+  confirmedBy           User?                          @relation("websiteOrderConfirmedBy", fields: [confirmedById], references: [id])
+  customerUser          User?                          @relation("customerWebsiteOrders", fields: [customerUserId], references: [id], onDelete: SetNull)
+  receipt               Receipt?                       @relation(fields: [receiptId], references: [id], onDelete: SetNull)
+  items                 WebsiteOrderItem[]
+  mpesaPayments         MpesaPayment[]
+  complaints            Complaint[]
   customerNotifications CustomerOrderNotificationLog[]
 
   @@index([status, createdAt])
@@ -2229,29 +2267,29 @@ model VoiceAgentRoutingPreference {
 /// manual routing preference so a manager can distinguish an operational
 /// choice from an automatic callback-work restriction.
 model VoiceAgentCompliance {
-  id                     String   @id @default(cuid())
-  userId                 String   @unique
-  status                 String   @default("NORMAL")
-  overdueCallbackCount   Int      @default(0)
-  oldestOverdueAt        DateTime?
-  lowRatingCount30d      Int      @default(0)
-  feedbackResponseCount30d Int    @default(0)
-  averageRating30d       Float    @default(0)
-  qualityReviewRequired  Boolean  @default(false)
-  restrictionReason      String?
-  restrictedAt           DateTime?
-  manualRestriction      Boolean  @default(false)
-  manualRestrictionReason String?
-  manualRestrictedAt     DateTime?
-  overrideActive         Boolean  @default(false)
-  overrideReason         String?
-  overrideById           String?
-  overrideAt             DateTime?
-  overrideBaselineAt     DateTime?
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
-  user                   User     @relation("VoiceComplianceUser", fields: [userId], references: [id], onDelete: Cascade)
-  events                 VoiceComplianceEvent[]
+  id                       String                 @id @default(cuid())
+  userId                   String                 @unique
+  status                   String                 @default("NORMAL")
+  overdueCallbackCount     Int                    @default(0)
+  oldestOverdueAt          DateTime?
+  lowRatingCount30d        Int                    @default(0)
+  feedbackResponseCount30d Int                    @default(0)
+  averageRating30d         Float                  @default(0)
+  qualityReviewRequired    Boolean                @default(false)
+  restrictionReason        String?
+  restrictedAt             DateTime?
+  manualRestriction        Boolean                @default(false)
+  manualRestrictionReason  String?
+  manualRestrictedAt       DateTime?
+  overrideActive           Boolean                @default(false)
+  overrideReason           String?
+  overrideById             String?
+  overrideAt               DateTime?
+  overrideBaselineAt       DateTime?
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+  user                     User                   @relation("VoiceComplianceUser", fields: [userId], references: [id], onDelete: Cascade)
+  events                   VoiceComplianceEvent[]
 
   @@index([status, updatedAt])
   @@index([qualityReviewRequired, updatedAt])
@@ -3204,6 +3242,14 @@ enum Platform {
   /// A physical Betech branch. It uses the normal sales and commission ledger
   /// but is never included in marketplace synchronisation.
   POS
+}
+
+enum BranchStockMovementType {
+  RECEIVE
+  ADJUSTMENT
+  SALE
+  TRANSFER_IN
+  TRANSFER_OUT
 }
 
 enum WeeklySaleSource {
