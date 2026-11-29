@@ -39,6 +39,9 @@ function pageHeading(pathname: string, mode: "online" | "general") {
   if (pathname.includes("/pos-pricing")) {
     return ["POS Pricing", "Review and complete the supervisor pricing queue."];
   }
+  if (pathname.includes("/stock")) {
+    return ["Mombasa Stock Management", "Deduct kit components against receipts and record branch stock movements."];
+  }
   if (pathname.includes("/receipts")) {
     return ["Receipts Workspace", "Create receipts and review POS history in one place."];
   }
@@ -110,7 +113,7 @@ export default function OnlineWorkspaceLayoutClient({
   const wellnessHref = withImpersonation(mode === "general" ? "/attendant/wellness" : "/attendant/online/wellness");
   const earningsHref = mode === "general" ? dashboardHref : withImpersonation("/attendant/online/earnings");
   const branch = shops.find((shop) => shop.platform === "POS");
-  const branchDashboardHref = branch ? withImpersonation(`/attendant/stock?shopId=${encodeURIComponent(branch.id)}`) : "";
+  const branchDashboardHref = branch ? withImpersonation(`/attendant/online/stock?shopId=${encodeURIComponent(branch.id)}`) : "";
   const reportParams = new URLSearchParams();
   if (impersonateId) reportParams.set("impersonateId", impersonateId);
   const reportQuery = reportParams.toString();
