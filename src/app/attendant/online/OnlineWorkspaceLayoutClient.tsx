@@ -11,6 +11,7 @@ type Identity = {
   role: string;
   isSupervisor: boolean;
 };
+type AssignedShop = { id: string; name: string; platform?: string | null };
 
 const initialIdentity: Identity = {
   name: "Online attendant",
@@ -64,6 +65,7 @@ export default function OnlineWorkspaceLayoutClient({
   const searchParams = useSearchParams();
   const impersonateId = searchParams.get("impersonateId")?.trim() || "";
   const [identity, setIdentity] = useState<Identity>(initialIdentity);
+  const [shops, setShops] = useState<AssignedShop[]>([]);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -92,6 +94,11 @@ export default function OnlineWorkspaceLayoutClient({
       .catch(() => undefined);
   }, [impersonateId]);
 
+  useEffect(() => {
+    const query = impersonateId ? `?impersonateId=${encodeURIComponent(impersonateId)}` : "";
+    void fetch(`/api/attendants/shops${query}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : []).then((rows) => setShops(Array.isArray(rows) ? rows : [])).catch(() => undefined);
+  }, [impersonateId]);
+
   const withImpersonation = (path: string) => {
     if (!impersonateId) return path;
     const separator = path.includes("?") ? "&" : "?";
@@ -102,6 +109,8 @@ export default function OnlineWorkspaceLayoutClient({
   const createReceiptHref = withImpersonation(mode === "general" ? "/receipts" : "/attendant/online/receipts?view=create");
   const wellnessHref = withImpersonation(mode === "general" ? "/attendant/wellness" : "/attendant/online/wellness");
   const earningsHref = mode === "general" ? dashboardHref : withImpersonation("/attendant/online/earnings");
+  const branch = shops.find((shop) => shop.platform === "POS");
+  const branchDashboardHref = branch ? withImpersonation(`/attendant/mombasa?shopId=${encodeURIComponent(branch.id)}`) : "";
   const reportParams = new URLSearchParams();
   if (impersonateId) reportParams.set("impersonateId", impersonateId);
   const reportQuery = reportParams.toString();
@@ -124,6 +133,9 @@ export default function OnlineWorkspaceLayoutClient({
       payslipHref={payslipHref}
       wellnessHref={wellnessHref}
       earningsHref={earningsHref}
+      branchDashboardHref={branchDashboardHref}
+      voiceHref={withImpersonation("/attendant/voice?tab=followups")}
+      quotationsHref={withImpersonation("/marketing/receipts?tab=quotations")}
       activePath={pathname}
       receiptView={searchParams.get("view") ?? "history"}
       isSupervisor={identity.isSupervisor}

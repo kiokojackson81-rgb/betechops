@@ -34,6 +34,9 @@ type ShellProps = {
   payslipHref: string;
   wellnessHref: string;
   earningsHref: string;
+  branchDashboardHref: string;
+  voiceHref: string;
+  quotationsHref: string;
   activePath: string;
   receiptView: string;
   isSupervisor: boolean;
@@ -64,6 +67,9 @@ export default function OnlineOperationsShell({
   payslipHref,
   wellnessHref,
   earningsHref,
+  branchDashboardHref,
+  voiceHref,
+  quotationsHref,
   activePath,
   receiptView,
   isSupervisor,
@@ -125,6 +131,9 @@ export default function OnlineOperationsShell({
                   <ShoppingBag className="h-4 w-4" />
                   Create receipt
                 </Link>
+                {branchDashboardHref ? <Link href={branchDashboardHref} className={navItemClass}><Store className="h-4 w-4 text-emerald-200" />Mombasa stock management</Link> : null}
+                <Link href={voiceHref} className={navItemClass}><Activity className="h-4 w-4 text-cyan-200" />Voice calls</Link>
+                <Link href={quotationsHref} className={navItemClass}><Receipt className="h-4 w-4 text-amber-200" />Quotations</Link>
               </div>
             </div>
 
