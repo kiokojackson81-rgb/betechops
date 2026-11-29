@@ -125,35 +125,39 @@ export default function ShopsList({ initial }: { initial: ShopSummary[] }) {
       ))}
 
       {openAssign && (
-        <div className="p-3 border rounded">
-          <h3 className="font-semibold">Assign user to shop</h3>
-          <p className="mt-1 text-sm text-slate-500">Click the employee field to choose an existing staff member, then select their branch role.</p>
-          <div className="space-x-2 mt-2 flex items-center">
-            <UserPicker onSelect={(u) => setSelectedUser(u)} placeholder="Search user..." />
-            <select value={roleAtShop} onChange={(e) => setRoleAtShop(e.target.value)} className="border p-1 ml-2">
-              <option>ATTENDANT</option>
-              <option>SUPERVISOR</option>
-            </select>
-            <button className="px-2 py-1 bg-blue-600 text-white ml-2"
-              onClick={() => {
-                if (!selectedUser) return showToast('Select a user', 'warn');
-                assign(openAssign, selectedUser.id, roleAtShop);
-              }}
-            >
-              Save
-            </button>
-            <button className="ml-2 px-2 py-1" onClick={() => { setOpenAssign(null); setSelectedUser(null); }}>Cancel</button>
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-label="Assign employee to shop">
+          <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-slate-950 p-5 shadow-2xl">
+            <h3 className="font-semibold text-lg">Assign employee to {shops.find((shop) => shop.id === openAssign)?.name ?? "shop"}</h3>
+            <p className="mt-1 text-sm text-slate-400">Click the employee field to choose an existing staff member, then select their branch role.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <UserPicker onSelect={(u) => setSelectedUser(u)} placeholder="Click to choose an employee" />
+              <select value={roleAtShop} onChange={(e) => setRoleAtShop(e.target.value)} className="border p-2 rounded bg-slate-900">
+                <option>ATTENDANT</option>
+                <option>SUPERVISOR</option>
+              </select>
+              <button className="px-3 py-2 rounded bg-blue-600 text-white"
+                onClick={() => {
+                  if (!selectedUser) return showToast('Select a user', 'warn');
+                  assign(openAssign, selectedUser.id, roleAtShop);
+                }}
+              >
+                Save assignment
+              </button>
+              <button className="px-3 py-2 rounded border" onClick={() => { setOpenAssign(null); setSelectedUser(null); }}>Cancel</button>
+            </div>
           </div>
         </div>
       )}
 
       {openManage && (
-        <div className="p-3 border rounded">
-          <h3 className="font-semibold">Manage assignments</h3>
-          <div className="mt-2">
-            <ManageAssignments shopId={openManage} />
-            <div className="mt-2">
-              <button className="px-2 py-1" onClick={() => setOpenManage(null)}>Close</button>
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-label="Manage shop assignments">
+          <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-slate-950 p-5 shadow-2xl">
+            <h3 className="font-semibold text-lg">Manage assignments: {shops.find((shop) => shop.id === openManage)?.name ?? "shop"}</h3>
+            <div className="mt-4">
+              <ManageAssignments shopId={openManage} />
+              <div className="mt-4">
+                <button className="px-3 py-2 rounded border" onClick={() => setOpenManage(null)}>Close</button>
+              </div>
             </div>
           </div>
         </div>
