@@ -241,6 +241,7 @@ export default function AttendantDashboard() {
             >
               Open daily report
             </Button>
+            {shops.find((shop) => shop.id === shopId)?.platform === "POS" ? <Button onClick={() => { const query = new URLSearchParams(window.location.search); window.location.href = withImpersonateId(`/attendant/mombasa?shopId=${encodeURIComponent(shopId || "")}`, query.get("impersonateId")); }} variant="secondary" className="w-full text-center sm:w-auto">Open branch dashboard</Button> : null}
           </div>
         </div>
       </div>
