@@ -3,10 +3,10 @@
 import { useState } from "react";
 
 type Row = { id: string; quantity: number; minStockLevel: number; product: { id: string; name: string; sku: string; sellingPrice: number } };
-type Product = { id: string; name: string; sku: string };
+type Product = { id: string; name: string; sku: string; sellingPrice: number };
 
 export default function BranchInventoryPanel({ branchId, initialRows, products }: { branchId: string; initialRows: Row[]; products: Product[] }) {
-  const [rows] = useState(initialRows);
+  const [rows, setRows] = useState(initialRows);
   const [productId, setProductId] = useState(products[0]?.id ?? "");
   const [quantity, setQuantity] = useState("1");
   const [type, setType] = useState<"RECEIVE" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT">("RECEIVE");
@@ -21,7 +21,14 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
       const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId, quantity: Number(quantity), type, note }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Stock update failed");
-      setMessage("Stock movement saved. Refresh the page to see the updated balance.");
+      const product = products.find((item) => item.id === productId);
+      if (product && data.inventory) {
+        setRows((current) => {
+          const next = current.filter((row) => row.product.id !== product.id);
+          return [...next, { ...data.inventory, product }].sort((a, b) => a.quantity - b.quantity || a.product.name.localeCompare(b.product.name));
+        });
+      }
+      setMessage("Stock movement saved.");
       setQuantity("1"); setNote("");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Stock update failed"); }
     finally { setSaving(false); }
