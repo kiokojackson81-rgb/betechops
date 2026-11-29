@@ -17,6 +17,15 @@ export const NAV: AdminNavItem[] = [
   { href: "/admin", label: "Overview", icon: Receipt },
   { href: "/admin/attendants", label: "Staffs", icon: Store },
   {
+    href: "/admin/branches",
+    label: "Branches",
+    icon: Store,
+    children: [
+      { href: "/admin/branches", label: "Open a branch" },
+      { href: "/admin/shops", label: "Manage branches" },
+    ],
+  },
+  {
     href: "/admin/agents",
     label: "Agents",
     icon: Users,

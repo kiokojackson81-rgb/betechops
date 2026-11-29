@@ -25,7 +25,7 @@ export const viewport = {
 export default async function AdminReceiptsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ tab?: string; orderId?: string }>;
+  searchParams?: Promise<{ tab?: string; orderId?: string; shopId?: string }>;
 }) {
   try {
     const params = (await searchParams) || {};
@@ -108,6 +108,7 @@ export default async function AdminReceiptsPage({
             scope="global"
             onlyPos
             includeLedger={false}
+            initialShopId={params.shopId?.trim() || undefined}
           />
         </div>
       </main>

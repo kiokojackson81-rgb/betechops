@@ -246,6 +246,8 @@ type Props = {
   scope?: "mine" | "global";
   onlyPos?: boolean;
   includeLedger?: boolean;
+  /** Locks the desk to a branch when opened from the branch workspace. */
+  initialShopId?: string;
 };
 
 const DOC_TYPES = ["RECEIPT", "INVOICE", "QUOTATION", "LAYAWAY"];
@@ -336,7 +338,7 @@ const formatProjectPaymentTermLabel = (value?: string | null) => {
   }
 };
 
-const makeDefaultFilters = (): FilterState => {
+const makeDefaultFilters = (shopId?: string): FilterState => {
   const today = new Date();
   const start = new Date(today);
   start.setHours(0, 0, 0, 0);
@@ -352,6 +354,7 @@ const makeDefaultFilters = (): FilterState => {
     orderStatus: undefined,
     customerType: undefined,
     podStatus: undefined,
+    shopId: shopId || undefined,
   };
 };
 
@@ -578,6 +581,7 @@ export default function ReceiptsAdminClient({
   scope,
   onlyPos = false,
   includeLedger = true,
+  initialShopId,
 }: Props) {
   const ledgerEnabled = onlyPos ? false : includeLedger;
   const [rows, setRows] = useState<ReceiptRow[]>(initial);
@@ -592,10 +596,10 @@ export default function ReceiptsAdminClient({
   const filtersBeforeProfitRef = useRef<FilterState | null>(null);
   const [quickRange, setQuickRange] = useState<AdminQuickRangeKey>("today");
   const [filters, setFilters] = useState<FilterState>(() =>
-    makeDefaultFilters(),
+    makeDefaultFilters(initialShopId),
   );
   const [appliedFilters, setAppliedFilters] = useState<FilterState>(() =>
-    makeDefaultFilters(),
+    makeDefaultFilters(initialShopId),
   );
   const [staffList, setStaffList] = useState<StaffOption[]>([]);
   const [branchList, setBranchList] = useState<BranchOption[]>([]);
@@ -1071,7 +1075,7 @@ export default function ReceiptsAdminClient({
   };
 
   const resetFilters = () => {
-    const defaults = makeDefaultFilters();
+    const defaults = makeDefaultFilters(initialShopId);
     setFilters(defaults);
     setAppliedFilters(defaults);
     setQuickRange("today");
