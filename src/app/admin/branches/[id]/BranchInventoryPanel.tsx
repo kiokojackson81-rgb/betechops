@@ -9,7 +9,7 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
   const [rows, setRows] = useState(initialRows);
   const [productId, setProductId] = useState(products[0]?.id ?? "");
   const [quantity, setQuantity] = useState("1");
-  const [type, setType] = useState<"RECEIVE" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT">("RECEIVE");
+  const [type, setType] = useState<"RECEIVE" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT" | "SET">("RECEIVE");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -18,7 +18,7 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
     event.preventDefault();
     setSaving(true); setMessage(null);
     try {
-      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId, quantity: Number(quantity), type, note }) });
+      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId, quantity: Math.max(1, Number(quantity)), type: type === "SET" ? "ADJUSTMENT" : type, setQuantity: type === "SET" ? Number(quantity) : undefined, note }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Stock update failed");
       const product = products.find((item) => item.id === productId);
@@ -38,8 +38,8 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
     <div className="flex flex-wrap items-baseline justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Independent inventory</p><h2 className="mt-1 text-xl font-semibold text-white">Branch stock</h2></div><span className="text-sm text-slate-400">{rows.length} stocked products</span></div>
     <form onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
       <select required value={productId} onChange={(e) => setProductId(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-2"><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select>
-      <select value={type} onChange={(e) => setType(e.target.value as typeof type)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"><option value="RECEIVE">Receive stock</option><option value="TRANSFER_IN">Transfer in</option><option value="TRANSFER_OUT">Transfer out</option><option value="ADJUSTMENT">Stock adjustment +</option></select>
-      <input required min="1" type="number" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm" />
+      <select value={type} onChange={(e) => setType(e.target.value as typeof type)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"><option value="RECEIVE">Receive stock</option><option value="TRANSFER_IN">Transfer in</option><option value="TRANSFER_OUT">Transfer out</option><option value="ADJUSTMENT">Stock adjustment +</option><option value="SET">Set exact stock level</option></select>
+      <input required min={type === "SET" ? "0" : "1"} type="number" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm" />
       <button disabled={saving || !productId} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">{saving ? "Saving…" : "Record stock"}</button>
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery note / reason (optional)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-5" />
     </form>
