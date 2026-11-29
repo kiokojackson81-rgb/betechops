@@ -1740,8 +1740,14 @@ export async function POST(req: NextRequest) {
           const productId = String(item.product?.id ?? item.product);
           quantities.set(productId, (quantities.get(productId) ?? 0) + Math.max(1, Math.trunc(Number(item.quantity ?? 1))));
         }
+        const saleReference = `ORDER:${orderUpsert.id}`;
+        // Products removed while editing a receipt must be returned to stock.
+        const previousMovements = await tx.branchStockMovement.findMany({ where: { shopId, reference: saleReference }, select: { productId: true } });
+        for (const movement of previousMovements) {
+          if (!quantities.has(movement.productId)) quantities.set(movement.productId, 0);
+        }
         for (const [productId, quantity] of quantities) {
-          await syncBranchSaleStock(tx, { shopId, productId, quantity, reference: `ORDER:${orderUpsert.id}`, actorId: issuedById });
+          await syncBranchSaleStock(tx, { shopId, productId, quantity, reference: saleReference, actorId: issuedById });
         }
       }
 
