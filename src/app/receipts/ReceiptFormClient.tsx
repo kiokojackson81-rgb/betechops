@@ -1677,7 +1677,7 @@ export default function ReceiptFormClient({ onCreated, showHero = true }: Receip
             ))}
           </select>
         </div>
-        {branchList.length > 0 ? <div>
+        {canCreateUnassigned && branchList.length > 0 ? <div>
           <label className={labelClass}>Sales branch</label>
           <select value={shopId} onChange={(e) => setShopId(e.target.value)} className={`${fieldClass} appearance-none`}>
             <option value="">Default branch</option>
