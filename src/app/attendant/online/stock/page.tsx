@@ -14,21 +14,22 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     const target = await prisma.user.findUnique({ where: { id: impersonateId }, select: { id: true, role: true } });
     if (target) user = target;
   }
+  const userId = user.id!;
   const branch = await prisma.shop.findFirst({ where: { id: shopId, platform: "POS", isActive: true }, select: { id: true, name: true } });
   if (!branch) redirect("/attendant/online");
   const isPrivileged = user.role === "ADMIN" || user.role === "SUPERVISOR";
-  const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId: user.id, shopId: branch.id } }, select: { id: true } }));
+  const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId, shopId: branch.id } }, select: { id: true } }));
   if (!assigned) redirect("/attendant/online");
   const [inventory, requests, allocated, unexplainedLosses, movements] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: { product: { name: "asc" } } }),
-    prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: user.id }) }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } }, select: { reference: true }, distinct: ["reference"] }),
     prisma.branchStockMovement.count({ where: { shopId: branch.id, type: "ADJUSTMENT", quantityDelta: { lt: 0 }, OR: [{ note: null }, { note: "" }] } }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id }, include: { product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" }, take: 50 }),
   ]);
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "")).filter((value): value is string => Boolean(value));
   const receipts = await prisma.receipt.findMany({
-    where: { order: { shopId: branch.id, ...(isPrivileged ? {} : { attendantId: user.id }) }, ...(isPrivileged ? {} : { issuedById: user.id }), id: { notIn: allocatedIds } },
+    where: { order: { shopId: branch.id, ...(isPrivileged ? {} : { attendantId: userId }) }, ...(isPrivileged ? {} : { issuedById: userId }), id: { notIn: allocatedIds } },
     select: { id: true, receiptNumber: true, generatedAt: true, order: { select: { orderNumber: true, customerName: true } } }, orderBy: { generatedAt: "desc" }, take: 100,
   });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
