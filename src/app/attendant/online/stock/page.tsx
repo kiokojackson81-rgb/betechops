@@ -15,9 +15,16 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const isPrivileged = user.role === "ADMIN" || user.role === "SUPERVISOR";
   const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId: user.id, shopId: branch.id } }, select: { id: true } }));
   if (!assigned) redirect("/attendant/online");
-  const [inventory, products] = await Promise.all([
+  const [inventory, requests, allocated] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } } }),
-    prisma.product.findMany({ where: { category: "pos", isActive: true }, select: { id: true, name: true, sku: true }, orderBy: { name: "asc" }, take: 500 }),
+    prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: user.id }) }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } }, select: { reference: true }, distinct: ["reference"] }),
   ]);
-  return <StockManagementClient branch={branch} inventory={inventory} products={products} canManage={isPrivileged} />;
+  const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "")).filter((value): value is string => Boolean(value));
+  const receipts = await prisma.receipt.findMany({
+    where: { order: { shopId: branch.id, ...(isPrivileged ? {} : { attendantId: user.id }) }, ...(isPrivileged ? {} : { issuedById: user.id }), id: { notIn: allocatedIds } },
+    select: { id: true, receiptNumber: true, generatedAt: true, order: { select: { orderNumber: true, customerName: true } } }, orderBy: { generatedAt: "desc" }, take: 100,
+  });
+  const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
+  return <StockManagementClient branch={branch} inventory={inventory} products={products} receipts={receipts} requests={requests} canManage={isPrivileged} />;
 }
