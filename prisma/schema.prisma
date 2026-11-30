@@ -3252,6 +3252,29 @@ enum BranchStockMovementType {
   TRANSFER_OUT
 }
 
+enum BranchStockRequestStatus {
+  PENDING
+  APPROVED
+  RECEIVED
+  REJECTED
+}
+
+model BranchStockRequest {
+  id String @id @default(cuid())
+  shopId String
+  productId String
+  quantity Int
+  status BranchStockRequestStatus @default(PENDING)
+  requestedById String
+  approvedById String?
+  receivedById String?
+  note String?
+  createdAt DateTime @default(now())
+  approvedAt DateTime?
+  receivedAt DateTime?
+  @@index([shopId, status])
+}
+
 enum WeeklySaleSource {
   AUTOMATIC
   MANUAL

@@ -1,0 +1,23 @@
+import { NextResponse } from "next/server";
+import { getActorId, requireRole } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
+import { recordBranchStockMovement } from "@/lib/branchInventory";
+
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string; requestId: string }> }) {
+  const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]); if (!auth.ok) return auth.res;
+  const { id: shopId, requestId } = await params; const action = String((await req.json().catch(() => ({})))?.action || "").toUpperCase();
+  const actorId = await getActorId(); const request = await prisma.branchStockRequest.findFirst({ where: { id: requestId, shopId } });
+  if (!request || !actorId) return NextResponse.json({ error: "Stock request not found" }, { status: 404 });
+  const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
+  if (action === "APPROVE" || action === "REJECT") {
+    if (!privileged) return NextResponse.json({ error: "Only admin can approve stock requests" }, { status: 403 });
+    const status = action === "APPROVE" ? "APPROVED" : "REJECTED";
+    const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status, approvedById: actorId, approvedAt: new Date() } }); return NextResponse.json({ request: updated });
+  }
+  if (action === "CONFIRM_RECEIVED") {
+    if (request.status !== "APPROVED") return NextResponse.json({ error: "Only approved stock can be received" }, { status: 400 });
+    if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only the requesting staff member can confirm receipt" }, { status: 403 });
+    const updated = await prisma.$transaction(async tx => { await recordBranchStockMovement(tx, { shopId, productId: request.productId, quantityDelta: request.quantity, type: "RECEIVE", actorId, reference: `STOCK-REQUEST:${request.id}`, note: `Confirmed stock request ${request.id}` }); return tx.branchStockRequest.update({ where: { id: request.id }, data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() } }); }); return NextResponse.json({ request: updated });
+  }
+  return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+}

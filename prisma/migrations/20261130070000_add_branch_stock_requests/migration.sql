@@ -1,0 +1,3 @@
+CREATE TYPE "BranchStockRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'RECEIVED', 'REJECTED');
+CREATE TABLE "BranchStockRequest" ("id" TEXT NOT NULL, "shopId" TEXT NOT NULL, "productId" TEXT NOT NULL, "quantity" INTEGER NOT NULL, "status" "BranchStockRequestStatus" NOT NULL DEFAULT 'PENDING', "requestedById" TEXT NOT NULL, "approvedById" TEXT, "receivedById" TEXT, "note" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "approvedAt" TIMESTAMP(3), "receivedAt" TIMESTAMP(3), CONSTRAINT "BranchStockRequest_pkey" PRIMARY KEY ("id"));
+CREATE INDEX "BranchStockRequest_shopId_status_idx" ON "BranchStockRequest"("shopId", "status");
