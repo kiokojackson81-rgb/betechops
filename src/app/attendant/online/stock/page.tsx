@@ -5,11 +5,15 @@ import StockManagementClient from "@/app/attendant/stock/StockManagementClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function OnlineBranchStockPage({ searchParams }: { searchParams: Promise<{ shopId?: string }> }) {
+export default async function OnlineBranchStockPage({ searchParams }: { searchParams: Promise<{ shopId?: string; impersonateId?: string }> }) {
   const session = await auth();
-  const user = session?.user as { id?: string; role?: string } | undefined;
+  let user = session?.user as { id?: string; role?: string } | undefined;
   if (!user?.id) redirect("/attendant/login");
-  const { shopId } = await searchParams;
+  const { shopId, impersonateId } = await searchParams;
+  if (impersonateId && user.role === "ADMIN") {
+    const target = await prisma.user.findUnique({ where: { id: impersonateId }, select: { id: true, role: true } });
+    if (target) user = target;
+  }
   const branch = await prisma.shop.findFirst({ where: { id: shopId, platform: "POS", isActive: true }, select: { id: true, name: true } });
   if (!branch) redirect("/attendant/online");
   const isPrivileged = user.role === "ADMIN" || user.role === "SUPERVISOR";

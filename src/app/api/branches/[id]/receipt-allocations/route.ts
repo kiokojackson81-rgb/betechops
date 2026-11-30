@@ -3,18 +3,20 @@ import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { syncBranchSaleStock } from "@/lib/branchInventory";
+import { resolveTargetUserId } from "@/lib/resolveTargetUser";
 
 const bodySchema = z.object({
   receiptId: z.string().min(1),
   items: z.array(z.object({ productId: z.string().min(1), quantity: z.coerce.number().int().min(1).max(100000) })).min(1),
 });
 
-async function access(shopId: string) {
+async function access(req: Request, shopId: string) {
   const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]);
   if (!auth.ok) return auth;
-  const actorId = await getActorId();
+  const identity = await resolveTargetUserId(req, { allowedImpersonationRoles: ["ADMIN", "SUPERVISOR"] });
+  const actorId = identity.resolvedUserId ?? await getActorId();
   if (!actorId) return { ok: false as const, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
+  const privileged = (auth.role === "ADMIN" || auth.role === "SUPERVISOR") && identity.resolvedUserId === identity.actorId;
   if (!privileged && !await prisma.userShop.findUnique({ where: { userId_shopId: { userId: actorId, shopId } }, select: { id: true } })) {
     return { ok: false as const, res: NextResponse.json({ error: "You are not assigned to this branch" }, { status: 403 }) };
   }
@@ -23,7 +25,7 @@ async function access(shopId: string) {
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: shopId } = await params;
-  const gate = await access(shopId); if (!gate.ok) return gate.res;
+  const gate = await access(_, shopId); if (!gate.ok) return gate.res;
   const allocated = await prisma.branchStockMovement.findMany({ where: { shopId, reference: { startsWith: "KIT-RECEIPT:" } }, select: { reference: true }, distinct: ["reference"] });
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "")).filter((value): value is string => Boolean(value));
   const receipts = await prisma.receipt.findMany({
@@ -43,7 +45,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: shopId } = await params;
-  const gate = await access(shopId); if (!gate.ok) return gate.res;
+  const gate = await access(req, shopId); if (!gate.ok) return gate.res;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   const receipt = await prisma.receipt.findFirst({ where: { id: parsed.data.receiptId, order: { shopId, ...(gate.privileged ? {} : { attendantId: gate.actorId }) }, ...(gate.privileged ? {} : { issuedById: gate.actorId }) }, select: { id: true, receiptNumber: true, order: { select: { orderNumber: true } } } });
