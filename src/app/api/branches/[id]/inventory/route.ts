@@ -12,6 +12,7 @@ const movementSchema = z.object({
   type: z.enum(["RECEIVE", "ADJUSTMENT", "TRANSFER_IN", "TRANSFER_OUT", "SALE"]),
   receiptNumber: z.string().trim().max(120).optional(),
   note: z.string().trim().max(500).optional(),
+  lossReason: z.enum(["DAMAGE", "DEFECTIVE", "LOSS", "THEFT_SUSPECTED"]).optional(),
 });
 
 async function getBranch(id: string) {
@@ -53,6 +54,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!isPrivileged && !assigned) return NextResponse.json({ error: "You are not assigned to this branch" }, { status: 403 });
     if (!isPrivileged && parsed.data.type !== "SALE") return NextResponse.json({ error: "Only supervisors can receive, transfer, or adjust branch stock" }, { status: 403 });
     if (parsed.data.type === "SALE" && !parsed.data.receiptNumber) return NextResponse.json({ error: "Receipt number is required for a stock deduction" }, { status: 400 });
+    if (parsed.data.lossReason && (!isPrivileged || !parsed.data.note)) return NextResponse.json({ error: "Damage, defect, loss, and theft records require a supervisor note" }, { status: 400 });
     const inventory = await prisma.$transaction(async (tx) => {
       if (parsed.data.type === "SALE") {
         await syncBranchSaleStock(tx, { shopId: id, productId: product.id, quantity: parsed.data.quantity, reference: `RECEIPT:${parsed.data.receiptNumber}`, actorId });
@@ -61,10 +63,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const current = await tx.branchInventory.findUnique({ where: { shopId_productId: { shopId: id, productId: product.id } }, select: { quantity: true } });
       const signedQuantity = parsed.data.setQuantity !== undefined
         ? parsed.data.setQuantity - (current?.quantity ?? 0)
-        : parsed.data.type === "TRANSFER_OUT" ? -parsed.data.quantity : parsed.data.quantity;
+        : parsed.data.type === "TRANSFER_OUT" || parsed.data.lossReason ? -parsed.data.quantity : parsed.data.quantity;
       if (!signedQuantity) return current ?? { shopId: id, productId: product.id, quantity: 0, minStockLevel: 0 };
       return recordBranchStockMovement(tx, {
-        shopId: id, productId: product.id, quantityDelta: signedQuantity, type: parsed.data.type, note: parsed.data.note || null, actorId,
+        shopId: id, productId: product.id, quantityDelta: signedQuantity, type: parsed.data.type, note: parsed.data.lossReason ? `[${parsed.data.lossReason}] ${parsed.data.note}` : (parsed.data.note || null), actorId,
       });
     });
     return NextResponse.json({ ok: true, inventory });
