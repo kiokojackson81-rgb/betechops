@@ -32,7 +32,6 @@ import { recordQuotationEvent } from "@/lib/quoteRequests";
 import { getSpeedafPickupStation } from "@/lib/speedafPickupStations";
 import { upsertQuoteProjectOrder, type QuoteProjectPaymentTerm } from "@/lib/quoteProjects";
 import { shouldUseGenericReceiptNotifications } from "@/lib/receiptNotificationEligibility";
-import { syncBranchSaleStock } from "@/lib/branchInventory";
 import {
   buildReceiptProjectFlow,
   getReceiptProjectCompletionDate,
@@ -1316,16 +1315,16 @@ export async function POST(req: NextRequest) {
   // issuedById MUST be the logged-in user (who clicked Save). Do not trust payload. This prevents
   // admins or impersonation sessions from altering the recorded creator/issuer of a receipt.
   const issuedById = resolvedUserId;
-  const requestedShopId = typeof payload?.shopId === "string" ? payload.shopId.trim() : "";
-  // Branch assignment is enforced by the server, so an attendant cannot
-  // record a Mombasa sale under another branch by altering the browser request.
-  const assignedShopIds = resolvedUserId && !canCreateUnassigned
-    ? (await prisma.userShop.findMany({ where: { userId: resolvedUserId }, select: { shopId: true } })).map((row) => row.shopId)
-    : [];
-  if (assignedShopIds.length && requestedShopId && !assignedShopIds.includes(requestedShopId)) {
-    return NextResponse.json({ error: "This branch is not assigned to you" }, { status: 403 });
-  }
-  const enforcedShopId = assignedShopIds.length ? (requestedShopId || assignedShopIds[0]) : requestedShopId || null;
+  // Physical sales are always attributed from the effective sales agent's
+  // assignment, never from a browser-supplied branch selector. An agent with
+  // no active POS assignment remains on the normal/default shop.
+  const assignedPosShop = attendantId
+    ? await prisma.userShop.findFirst({
+        where: { userId: attendantId, shop: { platform: "POS", isActive: true } },
+        select: { shopId: true },
+      })
+    : null;
+  const enforcedShopId = assignedPosShop?.shopId ?? null;
 
   // Diagnostic logging: capture incoming attribution candidates to help debug misattributed sales
   try {
@@ -1515,10 +1514,12 @@ export async function POST(req: NextRequest) {
                   ? "UNPAID"
               : "PAID";
       const paidAmountValue = isProjectReceipt ? projectPaidAmount : docType === "LAYAWAY" ? deposit : (isPodDelivery || isPayOnDelivery || isPesapal) ? 0 : isMpesaExpress ? expressCashAmount : Number(total) || 0;
-      // choose shop: provided or first active
+      // An agent without a physical-branch assignment uses the main/default
+      // shop; never fall through to a POS branch merely because it happens to
+      // be first in the database.
       let shopId = enforcedShopId;
       if (!shopId) {
-        const shop = await tx.shop.findFirst({ where: { isActive: true }, select: { id: true } });
+        const shop = await tx.shop.findFirst({ where: { isActive: true, platform: { not: "POS" } }, select: { id: true } });
         shopId = shop?.id ?? null;
       }
       if (!shopId) throw new Error("No active shop found for receipt");
@@ -1730,26 +1731,10 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Physical branches own their stock. Keep one idempotent sale movement per
-      // product/order so retries and receipt edits adjust the balance correctly.
-      const branch = await tx.shop.findUnique({ where: { id: shopId }, select: { platform: true } });
-      if (branch?.platform === "POS") {
-        const quantities = new Map<string, number>();
-        for (const item of createdItems) {
-          if (item.isDeliveryFee) continue;
-          const productId = String(item.product?.id ?? item.product);
-          quantities.set(productId, (quantities.get(productId) ?? 0) + Math.max(1, Math.trunc(Number(item.quantity ?? 1))));
-        }
-        const saleReference = `ORDER:${orderUpsert.id}`;
-        // Products removed while editing a receipt must be returned to stock.
-        const previousMovements = await tx.branchStockMovement.findMany({ where: { shopId, reference: saleReference }, select: { productId: true } });
-        for (const movement of previousMovements) {
-          if (!quantities.has(movement.productId)) quantities.set(movement.productId, 0);
-        }
-        for (const [productId, quantity] of quantities) {
-          await syncBranchSaleStock(tx, { shopId, productId, quantity, reference: saleReference, actorId: issuedById });
-        }
-      }
+      // Mombasa kit components are deliberately deducted later from the
+      // branch stock-management screen against the printed receipt. This
+      // avoids an incorrect automatic deduction and supports kits whose
+      // receipt line differs from their physical components.
 
       // Layaway plan creation/update (guarded for test tx mocks)
       if (docType === "LAYAWAY" && tx.layawayPlan) {
