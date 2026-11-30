@@ -6,13 +6,15 @@ import { recordBranchStockMovement, syncBranchSaleStock } from "@/lib/branchInve
 
 const movementSchema = z.object({
   productId: z.string().min(1).optional(),
-  manualProduct: z.object({ name: z.string().trim().min(2).max(255), sku: z.string().trim().max(80).optional(), sellingPrice: z.coerce.number().min(0).max(10000000) }).optional(),
+  manualProduct: z.object({ name: z.string().trim().min(2).max(255), sku: z.string().trim().max(80).optional(), sellingPrice: z.coerce.number().min(0).max(10000000), buyingPrice: z.coerce.number().min(0).max(10000000).optional() }).optional(),
   quantity: z.coerce.number().int().min(1).max(100000),
   setQuantity: z.coerce.number().int().min(0).max(100000).optional(),
   type: z.enum(["RECEIVE", "ADJUSTMENT", "TRANSFER_IN", "TRANSFER_OUT", "SALE"]),
   receiptNumber: z.string().trim().max(120).optional(),
   note: z.string().trim().max(500).optional(),
   lossReason: z.enum(["DAMAGE", "DEFECTIVE", "LOSS", "THEFT_SUSPECTED"]).optional(),
+  buyingPrice: z.coerce.number().min(0).max(10000000).optional(),
+  sellingPrice: z.coerce.number().min(0).max(10000000).optional(),
 });
 
 async function getBranch(id: string) {
@@ -44,7 +46,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const rawSku = parsed.data.manualProduct.sku || `MANUAL-${Date.now().toString(36).toUpperCase()}`;
     let sku = rawSku.toUpperCase().replace(/[^A-Z0-9-]/g, "-"); let suffix = 1;
     while (await prisma.product.findUnique({ where: { sku }, select: { id: true } })) { sku = `${rawSku}-${suffix++}`; }
-    product = await prisma.product.create({ data: { sku, name: parsed.data.manualProduct.name, category: "pos", sellingPrice: parsed.data.manualProduct.sellingPrice, isActive: true } });
+    product = await prisma.product.create({ data: { sku, name: parsed.data.manualProduct.name, category: "pos", sellingPrice: parsed.data.manualProduct.sellingPrice, lastBuyingPrice: parsed.data.manualProduct.buyingPrice, isActive: true } });
   }
   if (!product) return NextResponse.json({ error: "Choose a product or add a manual item" }, { status: 400 });
   try {
@@ -55,6 +57,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!isPrivileged && parsed.data.type !== "SALE") return NextResponse.json({ error: "Only supervisors can receive, transfer, or adjust branch stock" }, { status: 403 });
     if (parsed.data.type === "SALE" && !parsed.data.receiptNumber) return NextResponse.json({ error: "Receipt number is required for a stock deduction" }, { status: 400 });
     if (parsed.data.lossReason && (!isPrivileged || !parsed.data.note)) return NextResponse.json({ error: "Damage, defect, loss, and theft records require a supervisor note" }, { status: 400 });
+    if ((parsed.data.buyingPrice !== undefined || parsed.data.sellingPrice !== undefined) && !isPrivileged) return NextResponse.json({ error: "Only admin can set stock prices" }, { status: 403 });
+    if (isPrivileged && (parsed.data.buyingPrice !== undefined || parsed.data.sellingPrice !== undefined)) await prisma.product.update({ where: { id: product.id }, data: { ...(parsed.data.buyingPrice !== undefined ? { lastBuyingPrice: parsed.data.buyingPrice } : {}), ...(parsed.data.sellingPrice !== undefined ? { sellingPrice: parsed.data.sellingPrice } : {}) } });
     const inventory = await prisma.$transaction(async (tx) => {
       if (parsed.data.type === "SALE") {
         await syncBranchSaleStock(tx, { shopId: id, productId: product.id, quantity: parsed.data.quantity, reference: `RECEIPT:${parsed.data.receiptNumber}`, actorId });

@@ -23,8 +23,8 @@ export default async function BranchWorkspacePage({ params }: { params: Promise<
   startOfToday.setHours(0, 0, 0, 0);
   const [today, inventory, products] = await Promise.all([
     prisma.order.aggregate({ where: { shopId: branch.id, createdAt: { gte: startOfToday } }, _count: { id: true }, _sum: { totalAmount: true } }),
-    prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: [{ quantity: "asc" }, { product: { name: "asc" } }] }),
-    prisma.product.findMany({ where: { category: "pos", isActive: true }, select: { id: true, name: true, sku: true, sellingPrice: true }, orderBy: { name: "asc" }, take: 500 }),
+    prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true, lastBuyingPrice: true } } }, orderBy: [{ quantity: "asc" }, { product: { name: "asc" } }] }),
+    prisma.product.findMany({ where: { category: "pos", isActive: true }, select: { id: true, name: true, sku: true, sellingPrice: true, lastBuyingPrice: true }, orderBy: { name: "asc" }, take: 500 }),
   ]);
 
   return (

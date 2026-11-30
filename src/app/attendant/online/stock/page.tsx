@@ -20,7 +20,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId: user.id, shopId: branch.id } }, select: { id: true } }));
   if (!assigned) redirect("/attendant/online");
   const [inventory, requests, allocated, unexplainedLosses, movements] = await Promise.all([
-    prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } } }),
+    prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: { product: { name: "asc" } } }),
     prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: user.id }) }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } }, select: { reference: true }, distinct: ["reference"] }),
     prisma.branchStockMovement.count({ where: { shopId: branch.id, type: "ADJUSTMENT", quantityDelta: { lt: 0 }, OR: [{ note: null }, { note: "" }] } }),

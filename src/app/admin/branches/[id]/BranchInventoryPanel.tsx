@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 
-type Row = { id: string; quantity: number; minStockLevel: number; product: { id: string; name: string; sku: string; sellingPrice: number } };
-type Product = { id: string; name: string; sku: string; sellingPrice: number };
+type Row = { id: string; quantity: number; minStockLevel: number; product: { id: string; name: string; sku: string; sellingPrice: number; lastBuyingPrice: number | null } };
+type Product = { id: string; name: string; sku: string; sellingPrice: number; lastBuyingPrice: number | null };
 
 export default function BranchInventoryPanel({ branchId, initialRows, products }: { branchId: string; initialRows: Row[]; products: Product[] }) {
   const [rows, setRows] = useState(initialRows);
@@ -16,12 +16,13 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
   const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState(false);
   const [manualName, setManualName] = useState(""); const [manualSku, setManualSku] = useState(""); const [manualPrice, setManualPrice] = useState("0");
+  const [buyingPrice, setBuyingPrice] = useState(String(products[0]?.lastBuyingPrice ?? 0)); const [sellingPrice, setSellingPrice] = useState(String(products[0]?.sellingPrice ?? 0));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true); setMessage(null);
     try {
-      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: manual ? undefined : productId, manualProduct: manual ? { name: manualName, sku: manualSku || undefined, sellingPrice: Number(manualPrice) } : undefined, quantity: Math.max(1, Number(quantity)), type: type === "SET" ? "ADJUSTMENT" : type, setQuantity: type === "SET" ? Number(quantity) : undefined, note }) });
+      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: manual ? undefined : productId, manualProduct: manual ? { name: manualName, sku: manualSku || undefined, sellingPrice: Number(sellingPrice), buyingPrice: Number(buyingPrice) } : undefined, buyingPrice: manual ? undefined : Number(buyingPrice), sellingPrice: manual ? undefined : Number(sellingPrice), quantity: Math.max(1, Number(quantity)), type: type === "SET" ? "ADJUSTMENT" : type, setQuantity: type === "SET" ? Number(quantity) : undefined, note }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Stock update failed");
       const product = products.find((item) => item.id === productId);
@@ -45,9 +46,10 @@ export default function BranchInventoryPanel({ branchId, initialRows, products }
       <input required min={type === "SET" ? "0" : "1"} type="number" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm" />
       <button disabled={saving || !productId} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">{saving ? "Saving…" : "Record stock"}</button>
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery note / reason (optional)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-5" />
+      <input type="number" min="0" value={buyingPrice} onChange={e=>setBuyingPrice(e.target.value)} placeholder="Buying price (admin)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/><input type="number" min="0" value={sellingPrice} onChange={e=>setSellingPrice(e.target.value)} placeholder="Selling price (admin)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/>
       <button type="button" onClick={()=>setManual(!manual)} className="text-left text-sm font-semibold text-cyan-200">{manual ? "← Use catalogue product" : "+ Manual item not in catalogue"}</button>{manual ? <input type="number" min="0" value={manualPrice} onChange={e=>setManualPrice(e.target.value)} placeholder="Selling price" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/> : null}
     </form>
     {message ? <p className="mt-3 text-sm text-amber-200">{message}</p> : null}
-    <div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Product</th><th className="pb-2">SKU</th><th className="pb-2 text-right">In stock</th><th className="pb-2 text-right">Selling price</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className="border-b border-white/5"><td className="py-3 font-medium text-white">{row.product.name}</td><td className="py-3 text-slate-400">{row.product.sku}</td><td className={`py-3 text-right font-semibold ${row.quantity <= row.minStockLevel ? "text-rose-300" : "text-emerald-300"}`}>{row.quantity}</td><td className="py-3 text-right text-slate-300">KES {Number(row.product.sellingPrice).toLocaleString()}</td></tr>)}{!rows.length ? <tr><td colSpan={4} className="py-6 text-center text-slate-400">No stock has been received into this branch yet.</td></tr> : null}</tbody></table></div>
+    <div className="mt-5 grid gap-3 md:grid-cols-3"><div className="rounded-xl bg-slate-950/70 p-3 text-sm">Items in stock <strong className="float-right">{rows.reduce((sum,row)=>sum+row.quantity,0)}</strong></div><div className="rounded-xl bg-slate-950/70 p-3 text-sm">Expected cost <strong className="float-right">KES {rows.reduce((sum,row)=>sum+row.quantity*Number(row.product.lastBuyingPrice??0),0).toLocaleString()}</strong></div><div className="rounded-xl bg-slate-950/70 p-3 text-sm">Expected selling value <strong className="float-right">KES {rows.reduce((sum,row)=>sum+row.quantity*Number(row.product.sellingPrice),0).toLocaleString()}</strong></div></div><div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Product</th><th className="pb-2">SKU</th><th className="pb-2 text-right">In stock</th><th className="pb-2 text-right">Buying price</th><th className="pb-2 text-right">Selling price</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className="border-b border-white/5"><td className="py-3 font-medium text-white">{row.product.name}</td><td className="py-3 text-slate-400">{row.product.sku}</td><td className={`py-3 text-right font-semibold ${row.quantity <= row.minStockLevel ? "text-rose-300" : "text-emerald-300"}`}>{row.quantity}</td><td className="py-3 text-right text-slate-300">KES {Number(row.product.lastBuyingPrice??0).toLocaleString()}</td><td className="py-3 text-right text-slate-300">KES {Number(row.product.sellingPrice).toLocaleString()}</td></tr>)}{!rows.length ? <tr><td colSpan={5} className="py-6 text-center text-slate-400">No stock has been received into this branch yet.</td></tr> : null}</tbody></table></div>
   </section>;
 }
