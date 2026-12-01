@@ -21,10 +21,11 @@ export default async function BranchWorkspacePage({ params }: { params: Promise<
   const receiptsHref = `/admin/receipts?shopId=${encodeURIComponent(branch.id)}`;
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
-  const [today, inventory, products] = await Promise.all([
+  const [today, inventory, products, movements] = await Promise.all([
     prisma.order.aggregate({ where: { shopId: branch.id, createdAt: { gte: startOfToday } }, _count: { id: true }, _sum: { totalAmount: true } }),
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true, lastBuyingPrice: true } } }, orderBy: [{ quantity: "asc" }, { product: { name: "asc" } }] }),
     prisma.product.findMany({ where: { category: "pos", isActive: true }, select: { id: true, name: true, sku: true, sellingPrice: true, lastBuyingPrice: true }, orderBy: { name: "asc" }, take: 500 }),
+    prisma.branchStockMovement.findMany({ where: { shopId: branch.id }, include: { product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" }, take: 200 }),
   ]);
 
   return (
@@ -43,7 +44,7 @@ export default async function BranchWorkspacePage({ params }: { params: Promise<
         <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5"><p className="text-xs uppercase tracking-wide text-slate-400">Today’s branch sales</p><p className="mt-2 text-2xl font-semibold text-emerald-300">KES {Number(today._sum.totalAmount ?? 0).toLocaleString()}</p></div>
         <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5"><p className="text-xs uppercase tracking-wide text-slate-400">Sales records today</p><p className="mt-2 text-2xl font-semibold text-white">{today._count.id}</p></div>
       </section>
-      <BranchInventoryPanel branchId={branch.id} initialRows={inventory} products={products} />
+      <BranchInventoryPanel branchId={branch.id} initialRows={inventory} products={products} movements={movements} />
     </main>
   );
 }
