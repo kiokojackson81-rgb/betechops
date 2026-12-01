@@ -6,7 +6,7 @@ import { resolveTargetUserId } from "@/lib/resolveTargetUser";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string; requestId: string }> }) {
   const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]); if (!auth.ok) return auth.res;
-  const { id: shopId, requestId } = await params; const action = String((await req.json().catch(() => ({})))?.action || "").toUpperCase();
+  const { id: shopId, requestId } = await params; const body = await req.json().catch(() => ({})); const action = String(body?.action || "").toUpperCase();
   const identity = await resolveTargetUserId(req, { allowedImpersonationRoles: ["ADMIN", "SUPERVISOR"] });
   const actorId = identity.resolvedUserId || await getActorId(); const request = await prisma.branchStockRequest.findFirst({ where: { id: requestId, shopId } });
   if (!request || !actorId) return NextResponse.json({ error: "Stock request not found" }, { status: 404 });
@@ -24,7 +24,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (action === "DISPUTE") {
     if (request.status !== "APPROVED") return NextResponse.json({ error: "Only pending delivery confirmations can be disputed" }, { status: 400 });
     if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only assigned branch staff can dispute this stock entry" }, { status: 403 });
-    const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status: "REJECTED", receivedById: actorId, receivedAt: new Date(), note: `${request.note || ""}${request.note ? " · " : ""}Disputed by staff` } });
+    const reason = String(body?.reason || "").trim();
+    if (!reason) return NextResponse.json({ error: "Enter a reason for disputing this stock entry" }, { status: 400 });
+    const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status: "REJECTED", receivedById: actorId, receivedAt: new Date(), note: `${request.note || ""}${request.note ? " · " : ""}Staff dispute: ${reason}` } });
     return NextResponse.json({ request: updated });
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });

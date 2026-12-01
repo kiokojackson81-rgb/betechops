@@ -36,6 +36,7 @@ type PendingStock = {
   quantity: number;
   note: string | null;
   createdAt: Date;
+  status?: string;
   product: { id: string; name: string; sku: string };
 };
 
@@ -351,17 +352,28 @@ export default function BranchInventoryPanel({
       {message ? (
         <p className="mt-3 text-sm text-amber-200">{message}</p>
       ) : null}
-      {pendingStock.length ? (
+      {pendingStock.some((entry) => entry.status === "APPROVED") ? (
         <section className="mt-5 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 p-4">
           <h3 className="font-semibold text-cyan-100">Products waiting acceptance</h3>
           <p className="mt-1 text-sm text-slate-400">These deliveries are not included in available stock or stock value until assigned staff confirm physical receipt.</p>
           <div className="mt-3 space-y-2">
-            {pendingStock.map((entry) => (
+            {pendingStock.filter((entry) => entry.status === "APPROVED").map((entry) => (
               <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-sm">
                 <span><strong className="text-white">{entry.product.name}</strong>{entry.product.sku ? <span className="text-slate-400"> · {entry.product.sku}</span> : null}</span>
                 <span className="font-semibold text-amber-200">{entry.quantity} pieces · Waiting for acceptance</span>
                 {entry.note ? <span className="w-full text-xs text-slate-400">{entry.note}</span> : null}
               </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {pendingStock.some((entry) => entry.status === "REJECTED" && entry.note?.includes("Staff dispute:")) ? (
+        <section className="mt-5 rounded-2xl border border-rose-400/25 bg-rose-950/10 p-4">
+          <h3 className="font-semibold text-rose-100">Staff-disputed stock</h3>
+          <p className="mt-1 text-sm text-slate-400">Review the reason, then correct the product quantity below or record a replacement delivery.</p>
+          <div className="mt-3 space-y-2">
+            {pendingStock.filter((entry) => entry.status === "REJECTED" && entry.note?.includes("Staff dispute:")).map((entry) => (
+              <div key={entry.id} className="rounded-xl bg-slate-950/70 px-3 py-2 text-sm"><strong className="text-white">{entry.product.name}</strong> · {entry.quantity} pieces<p className="mt-1 text-rose-200">{entry.note?.split("Staff dispute:").pop()}</p></div>
             ))}
           </div>
         </section>
