@@ -247,20 +247,21 @@ function renderContactInformationGrid(rows: Array<[IconName, string, string]>) {
 }
 
 function renderPaymentMethods(
-  methods: ReadonlyArray<{ title: string; lines: readonly string[] }>,
+  _methods: ReadonlyArray<{ title: string; lines: readonly string[] }>,
 ) {
-  const iconByTitle = (title: string) => {
-    if (/mpesa/i.test(title)) return "wallet";
-    if (/absa/i.test(title)) return "building";
-    return "briefcase";
-  };
-
+  // Quotes and project documents intentionally use one authoritative payment
+  // panel so customers never receive conflicting bank or Paybill details.
+  const methods = [
+    { title: "M-Pesa Paybill", icon: "wallet" as IconName, lines: ["Paybill Number: 1231008", "Account Name: Louis", "Display Name: Betech Solar Limited"] },
+    { title: "ABSA Bank", icon: "building" as IconName, lines: ["Bank: Absa Bank Kenya", "Account Name: Betech Solar Solution", "Account Number: 2047639940"] },
+    { title: "Equity Bank", icon: "briefcase" as IconName, lines: ["Bank: Equity Bank", "Account Name: Betech Solar Solution Limited", "Branch: Tea Room", "Account Number: 0940287664685"] },
+  ];
   return methods
     .map(
       (method) => `
         <div class="pay-card">
           <div class="pay-head">
-            <div class="pay-icon">${iconSvg(iconByTitle(method.title) as IconName)}</div>
+            <div class="pay-icon">${iconSvg(method.icon)}</div>
             <div class="pay-title">${escapeHtml(method.title)}</div>
           </div>
           <div class="pay-lines">
