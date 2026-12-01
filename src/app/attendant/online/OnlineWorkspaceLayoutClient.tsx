@@ -108,8 +108,10 @@ export default function OnlineWorkspaceLayoutClient({
     return `${path}${separator}impersonateId=${encodeURIComponent(impersonateId)}`;
   };
   const dashboardHref = withImpersonation(mode === "general" ? "/attendant/general" : "/attendant/online");
-  const receiptsHref = withImpersonation(mode === "general" ? "/receipts" : "/attendant/online/receipts?view=history");
-  const createReceiptHref = withImpersonation(mode === "general" ? "/receipts" : "/attendant/online/receipts?view=create");
+  // Keep both general and online attendants inside the employee-scoped POS
+  // workspace. `/receipts` is the shared creation desk and defaults to create.
+  const receiptsHref = withImpersonation("/attendant/online/receipts?view=history");
+  const createReceiptHref = withImpersonation("/attendant/online/receipts?view=create");
   const wellnessHref = withImpersonation(mode === "general" ? "/attendant/wellness" : "/attendant/online/wellness");
   const earningsHref = mode === "general" ? dashboardHref : withImpersonation("/attendant/online/earnings");
   const branch = shops.find((shop) => shop.platform === "POS");

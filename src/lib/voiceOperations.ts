@@ -1505,7 +1505,8 @@ async function buildCallWhere(
   viewer: VoiceViewer,
   scope: "all" | "mine" = "all",
 ): Promise<Prisma.VoiceCallWhereInput> {
-  if (viewer.isAdmin && scope !== "mine") return {};
+  // Admin impersonation is a staff preview, not an all-calls admin view.
+  if (viewer.isAdmin && !viewer.impersonateId && scope !== "mine") return {};
 
   const targetUser = await prisma.user.findUnique({
     where: { id: viewer.targetUserId },
@@ -1566,7 +1567,7 @@ function buildFollowUpWhere(
   viewer: VoiceViewer,
   scope: "all" | "mine" = "all",
 ) {
-  if (viewer.isAdmin && scope !== "mine") {
+  if (viewer.isAdmin && !viewer.impersonateId && scope !== "mine") {
     return { status: { notIn: ["resolved", "closed"] } };
   }
   return {
@@ -1576,7 +1577,7 @@ function buildFollowUpWhere(
 }
 
 function buildLeadWhere(viewer: VoiceViewer, scope: "all" | "mine" = "all") {
-  if (viewer.isAdmin && scope !== "mine") {
+  if (viewer.isAdmin && !viewer.impersonateId && scope !== "mine") {
     return { status: { in: ["open", "pending_follow_up"] } };
   }
   return {
