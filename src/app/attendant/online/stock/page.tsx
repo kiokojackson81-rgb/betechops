@@ -33,5 +33,6 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     select: { id: true, receiptNumber: true, generatedAt: true, order: { select: { orderNumber: true, customerName: true } } }, orderBy: { generatedAt: "desc" }, take: 100,
   });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
-  return <StockManagementClient branch={branch} inventory={inventory} products={products} receipts={receipts} requests={requests} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
+  const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED").map(row => row.productId) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });
+  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
 }

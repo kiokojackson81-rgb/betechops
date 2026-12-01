@@ -31,17 +31,26 @@ type Movement = {
   createdAt: Date;
   product: { name: string; sku: string };
 };
+type PendingStock = {
+  id: string;
+  quantity: number;
+  note: string | null;
+  createdAt: Date;
+  product: { id: string; name: string; sku: string };
+};
 
 export default function BranchInventoryPanel({
   branchId,
   initialRows,
   products,
   movements,
+  pendingStock,
 }: {
   branchId: string;
   initialRows: Row[];
   products: Product[];
   movements: Movement[];
+  pendingStock: PendingStock[];
 }) {
   const [rows, setRows] = useState(initialRows);
   const [productId, setProductId] = useState("");
@@ -341,6 +350,21 @@ export default function BranchInventoryPanel({
       </form>
       {message ? (
         <p className="mt-3 text-sm text-amber-200">{message}</p>
+      ) : null}
+      {pendingStock.length ? (
+        <section className="mt-5 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 p-4">
+          <h3 className="font-semibold text-cyan-100">Products waiting acceptance</h3>
+          <p className="mt-1 text-sm text-slate-400">These deliveries are not included in available stock or stock value until assigned staff confirm physical receipt.</p>
+          <div className="mt-3 space-y-2">
+            {pendingStock.map((entry) => (
+              <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-sm">
+                <span><strong className="text-white">{entry.product.name}</strong>{entry.product.sku ? <span className="text-slate-400"> · {entry.product.sku}</span> : null}</span>
+                <span className="font-semibold text-amber-200">{entry.quantity} pieces · Waiting for acceptance</span>
+                {entry.note ? <span className="w-full text-xs text-slate-400">{entry.note}</span> : null}
+              </div>
+            ))}
+          </div>
+        </section>
       ) : null}
       <div className="mt-5 grid gap-3 md:grid-cols-3">
         <div className="rounded-xl bg-slate-950/70 p-3 text-sm">

@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { getActorId, requireRole } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { recordBranchStockMovement } from "@/lib/branchInventory";
+import { resolveTargetUserId } from "@/lib/resolveTargetUser";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string; requestId: string }> }) {
   const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]); if (!auth.ok) return auth.res;
   const { id: shopId, requestId } = await params; const action = String((await req.json().catch(() => ({})))?.action || "").toUpperCase();
-  const actorId = await getActorId(); const request = await prisma.branchStockRequest.findFirst({ where: { id: requestId, shopId } });
+  const identity = await resolveTargetUserId(req, { allowedImpersonationRoles: ["ADMIN", "SUPERVISOR"] });
+  const actorId = identity.resolvedUserId || await getActorId(); const request = await prisma.branchStockRequest.findFirst({ where: { id: requestId, shopId } });
   if (!request || !actorId) return NextResponse.json({ error: "Stock request not found" }, { status: 404 });
   const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
   if (action === "APPROVE" || action === "REJECT") {
