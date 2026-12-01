@@ -2,69 +2,502 @@
 
 import { useState } from "react";
 
-type Row = { id: string; quantity: number; minStockLevel: number; product: { id: string; name: string; sku: string; sellingPrice: number; lastBuyingPrice: number | null } };
-type Product = { id: string; name: string; sku: string; sellingPrice: number; lastBuyingPrice: number | null };
-type Movement = { id: string; productId: string; quantityDelta: number; type: string; reference: string | null; note: string | null; createdAt: Date; product: { name: string; sku: string } };
+type Row = {
+  id: string;
+  quantity: number;
+  minStockLevel: number;
+  product: {
+    id: string;
+    name: string;
+    sku: string;
+    sellingPrice: number;
+    lastBuyingPrice: number | null;
+  };
+};
+type Product = {
+  id: string;
+  name: string;
+  sku: string;
+  sellingPrice: number;
+  lastBuyingPrice: number | null;
+};
+type Movement = {
+  id: string;
+  productId: string;
+  quantityDelta: number;
+  type: string;
+  reference: string | null;
+  note: string | null;
+  createdAt: Date;
+  product: { name: string; sku: string };
+};
 
-export default function BranchInventoryPanel({ branchId, initialRows, products, movements }: { branchId: string; initialRows: Row[]; products: Product[]; movements: Movement[] }) {
+export default function BranchInventoryPanel({
+  branchId,
+  initialRows,
+  products,
+  movements,
+}: {
+  branchId: string;
+  initialRows: Row[];
+  products: Product[];
+  movements: Movement[];
+}) {
   const [rows, setRows] = useState(initialRows);
   const [productId, setProductId] = useState("");
   const [productQuery, setProductQuery] = useState("");
   const [quantity, setQuantity] = useState("1");
-  const [type, setType] = useState<"RECEIVE" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT" | "SET">("RECEIVE");
+  const [type, setType] = useState<
+    "RECEIVE" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT" | "SET"
+  >("RECEIVE");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState(false);
-  const [manualName, setManualName] = useState(""); const [manualSku, setManualSku] = useState("");
-  const [buyingPrice, setBuyingPrice] = useState(""); const [sellingPrice, setSellingPrice] = useState("");
+  const [manualName, setManualName] = useState("");
+  const [manualSku, setManualSku] = useState("");
+  const [buyingPrice, setBuyingPrice] = useState("");
+  const [sellingPrice, setSellingPrice] = useState("");
   const selectedInventory = rows.find((row) => row.product.id === productId);
+  const selectCatalogueProduct = (value: string) => {
+    const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!normalized) { setProductId(""); return; }
+    const match = products.find((product) => {
+      const name = product.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const sku = product.sku.toLowerCase().replace(/[^a-z0-9]/g, "");
+      return name.includes(normalized) || sku.includes(normalized) || normalized.includes(name) || normalized.includes(sku);
+    });
+    if (!match) { setProductId(""); return; }
+    setProductId(match.id);
+    setBuyingPrice(match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice));
+    setSellingPrice(String(match.sellingPrice));
+  };
 
   async function setBalance(row: Row, nextQuantity: number, remove = false) {
-    if (remove && !window.confirm(`Remove ${row.product.name} from available branch stock? The audit history will remain.`)) return;
-    setSaving(true); setMessage(null);
+    if (
+      remove &&
+      !window.confirm(
+        `Remove ${row.product.name} from available branch stock? The audit history will remain.`,
+      )
+    )
+      return;
+    setSaving(true);
+    setMessage(null);
     try {
-      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: row.product.id, quantity: Math.max(1, row.quantity), type: "ADJUSTMENT", setQuantity: Math.max(0, nextQuantity), note: remove ? "Admin removed item from branch available stock" : "Admin corrected branch stock count" }) });
-      const data = await res.json(); if (!res.ok) throw new Error(data.error || "Could not update stock");
-      setRows(current => current.map(item => item.id === row.id ? { ...item, quantity: Number(data.inventory?.quantity ?? nextQuantity) } : item));
-      setMessage(remove ? "Item removed from available stock. Audit history retained." : "Stock count updated.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not update stock"); } finally { setSaving(false); }
+      const res = await fetch(
+        `/api/branches/${encodeURIComponent(branchId)}/inventory`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productId: row.product.id,
+            quantity: Math.max(1, row.quantity),
+            type: "ADJUSTMENT",
+            setQuantity: Math.max(0, nextQuantity),
+            note: remove
+              ? "Admin removed item from branch available stock"
+              : "Admin corrected branch stock count",
+          }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update stock");
+      setRows((current) =>
+        current.map((item) =>
+          item.id === row.id
+            ? {
+                ...item,
+                quantity: Number(data.inventory?.quantity ?? nextQuantity),
+              }
+            : item,
+        ),
+      );
+      setMessage(
+        remove
+          ? "Item removed from available stock. Audit history retained."
+          : "Stock count updated.",
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not update stock",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setSaving(true); setMessage(null);
+    setSaving(true);
+    setMessage(null);
     try {
       const selected = products.find((item) => item.id === productId);
-      const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/inventory`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: manual ? undefined : productId, manualProduct: manual ? { name: manualName, sku: manualSku || undefined, sellingPrice: Number(sellingPrice), buyingPrice: buyingPrice === "" ? undefined : Number(buyingPrice) } : undefined, buyingPrice: !manual && selected?.lastBuyingPrice == null && buyingPrice !== "" ? Number(buyingPrice) : undefined, quantity: Math.max(1, Number(quantity)), type: type === "SET" ? "ADJUSTMENT" : type, setQuantity: type === "SET" ? Number(quantity) : undefined, note }) });
+      const res = await fetch(
+        `/api/branches/${encodeURIComponent(branchId)}/inventory`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productId: manual ? undefined : productId,
+            manualProduct: manual
+              ? {
+                  name: manualName,
+                  sku: manualSku || undefined,
+                  sellingPrice: Number(sellingPrice),
+                  buyingPrice:
+                    buyingPrice === "" ? undefined : Number(buyingPrice),
+                }
+              : undefined,
+            buyingPrice:
+              !manual && selected?.lastBuyingPrice == null && buyingPrice !== ""
+                ? Number(buyingPrice)
+                : undefined,
+            quantity: Math.max(1, Number(quantity)),
+            type: type === "SET" ? "ADJUSTMENT" : type,
+            setQuantity: type === "SET" ? Number(quantity) : undefined,
+            note,
+          }),
+        },
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Stock update failed");
       const product = products.find((item) => item.id === productId);
       if (product && data.inventory) {
         setRows((current) => {
           const next = current.filter((row) => row.product.id !== product.id);
-          return [...next, { ...data.inventory, product }].sort((a, b) => a.quantity - b.quantity || a.product.name.localeCompare(b.product.name));
+          return [...next, { ...data.inventory, product }].sort(
+            (a, b) =>
+              a.quantity - b.quantity ||
+              a.product.name.localeCompare(b.product.name),
+          );
         });
       }
-      setMessage("Stock movement saved.");
-      setQuantity("1"); setNote(""); if (manual) { setManualName(""); setManualSku(""); }
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Stock update failed"); }
-    finally { setSaving(false); }
+      setMessage(
+        data.pendingConfirmation
+          ? "Stock entry sent to assigned staff for confirmation before it is added to the balance."
+          : "Stock movement saved.",
+      );
+      setQuantity("1");
+      setNote("");
+      if (manual) {
+        setManualName("");
+        setManualSku("");
+      }
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Stock update failed",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
-  return <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
-    <div className="flex flex-wrap items-baseline justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Independent inventory</p><h2 className="mt-1 text-xl font-semibold text-white">Branch stock</h2></div><span className="text-sm text-slate-400">{rows.length} stocked products</span></div>
-    <form onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
-      {!manual ? <div className="md:col-span-2"><input required list="branch-catalogue-products" value={productQuery} onChange={(e) => { const value = e.target.value; setProductQuery(value); const match = products.find((product) => `${product.name} (${product.sku})` === value) ?? products.find((product) => `${product.name} ${product.sku}`.toLowerCase().includes(value.toLowerCase())); if (match) { setProductId(match.id); setBuyingPrice(match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice)); setSellingPrice(String(match.sellingPrice)); } else setProductId(""); }} placeholder="Search catalogue e.g. 300W Inverter" className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/><datalist id="branch-catalogue-products">{products.map((product) => <option key={product.id} value={`${product.name} (${product.sku})`} />)}</datalist>{selectedInventory ? <p className="mt-1 text-xs text-amber-200">Already in this branch: {selectedInventory.quantity} pieces. Recording stock will update this existing balance, not create a duplicate.</p> : productQuery.trim() ? <p className="mt-1 text-xs text-cyan-200">No catalogue product selected. Use “Manual item not in catalogue” to add it with name and prices.</p> : null}</div> : <><input required value={manualName} onChange={e=>setManualName(e.target.value)} placeholder="New product name" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/><input value={manualSku} onChange={e=>setManualSku(e.target.value)} placeholder="SKU (optional)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/></>}
-      <select value={type} onChange={(e) => setType(e.target.value as typeof type)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"><option value="RECEIVE">Receive stock</option><option value="TRANSFER_IN">Transfer in</option><option value="TRANSFER_OUT">Transfer out</option><option value="ADJUSTMENT">Manual entry / adjustment</option><option value="SET">Set exact stock level</option></select>
-      <input required min={type === "SET" ? "0" : "1"} type="number" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm" />
-      <button disabled={saving || (!manual && !productId)} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">{saving ? "Saving…" : selectedInventory ? "Update stock" : "Record stock"}</button>
-      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery note / reason (optional)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-5" />
-      {(manual || products.find(item=>item.id===productId)?.lastBuyingPrice == null) ? <input type="number" min="0" value={buyingPrice} onChange={e=>setBuyingPrice(e.target.value)} placeholder="Buying price (required if missing)" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/> : <p className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">Buying price from catalogue: KES {Number(products.find(item=>item.id===productId)?.lastBuyingPrice??0).toLocaleString()}</p>}{manual ? <input type="number" min="0" value={sellingPrice} onChange={e=>setSellingPrice(e.target.value)} placeholder="Selling price" className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"/> : <p className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">Selling price from catalogue: KES {Number(products.find(item=>item.id===productId)?.sellingPrice??0).toLocaleString()}</p>}
-      <button type="button" onClick={()=>setManual(!manual)} className="text-left text-sm font-semibold text-cyan-200">{manual ? "← Use catalogue product" : "+ Manual item not in catalogue"}</button>
-    </form>
-    {message ? <p className="mt-3 text-sm text-amber-200">{message}</p> : null}
-    <details className="mt-5 rounded-2xl border border-cyan-400/25 bg-slate-950/50 p-4"><summary className="cursor-pointer text-base font-semibold text-cyan-100">Stock audit history <span className="ml-2 text-sm font-normal text-slate-400">({movements.length} movements)</span></summary><p className="mt-2 text-sm text-slate-400">Every receipt allocation, stock delivery, correction, removal, transfer, and loss incident is retained here.</p><div className="mt-4 max-h-96 space-y-2 overflow-y-auto">{movements.map(movement => <div key={movement.id} className="grid gap-1 rounded-xl border border-white/5 bg-slate-900/70 p-3 text-sm md:grid-cols-[1.3fr_.7fr_1fr_1.5fr]"><span className="font-medium">{movement.product.name} <span className="text-slate-500">({movement.product.sku})</span></span><span className={movement.quantityDelta < 0 ? "text-rose-300" : "text-emerald-300"}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta} pieces · {movement.type.replaceAll("_", " ")}</span><span className="text-slate-400">{new Date(movement.createdAt).toLocaleString("en-KE")}</span><span className="text-slate-300">{movement.reference ? `Receipt / ref: ${movement.reference}` : movement.note || "Stock record"}{movement.note && movement.reference ? ` · ${movement.note}` : ""}</span></div>)}{!movements.length ? <p className="py-4 text-center text-sm text-slate-400">No stock history yet.</p> : null}</div></details>
-    <div className="mt-5 grid gap-3 md:grid-cols-3"><div className="rounded-xl bg-slate-950/70 p-3 text-sm">Items in stock <strong className="float-right">{rows.reduce((sum,row)=>sum+row.quantity,0)}</strong></div><div className="rounded-xl bg-slate-950/70 p-3 text-sm">Expected cost <strong className="float-right">KES {rows.reduce((sum,row)=>sum+row.quantity*Number(row.product.lastBuyingPrice??0),0).toLocaleString()}</strong></div><div className="rounded-xl bg-slate-950/70 p-3 text-sm">Expected selling value <strong className="float-right">KES {rows.reduce((sum,row)=>sum+row.quantity*Number(row.product.sellingPrice),0).toLocaleString()}</strong></div></div><div className="mt-5 overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Product</th><th className="pb-2">SKU</th><th className="pb-2 text-right">In stock</th><th className="pb-2 text-right">Buying price</th><th className="pb-2 text-right">Selling price</th><th className="pb-2 text-right">Admin actions</th></tr></thead><tbody>{rows.map((row) => <><tr key={row.id} className="border-b border-white/5"><td className="py-3 font-medium text-white">{row.product.name}</td><td className="py-3 text-slate-400">{row.product.sku}</td><td className={`py-3 text-right font-semibold ${row.quantity <= row.minStockLevel ? "text-rose-300" : "text-emerald-300"}`}>{row.quantity}</td><td className="py-3 text-right text-slate-300">KES {Number(row.product.lastBuyingPrice??0).toLocaleString()}</td><td className="py-3 text-right text-slate-300">KES {Number(row.product.sellingPrice).toLocaleString()}</td><td className="py-3"><div className="flex justify-end gap-2"><input defaultValue={row.quantity} min="0" type="number" aria-label={`Set ${row.product.name} quantity`} className="w-20 rounded-lg border border-white/15 bg-slate-950 px-2 py-1 text-right" onBlur={e=>{const value=Number(e.currentTarget.value);if(Number.isInteger(value)&&value!==row.quantity) void setBalance(row,value)}}/><button type="button" disabled={saving} onClick={()=>void setBalance(row,0,true)} className="rounded-lg border border-rose-400/40 px-2 py-1 text-xs text-rose-200">Remove</button></div></td></tr><tr key={`${row.id}-audit`}><td colSpan={6} className="pb-3"><details className="rounded-lg bg-slate-950/60 px-3 py-2"><summary className="cursor-pointer text-xs font-semibold text-cyan-200">Audit trail for this product ({movements.filter(m=>m.productId===row.product.id).length} movements)</summary><div className="mt-2 space-y-1 text-xs">{movements.filter(m=>m.productId===row.product.id).map(m=><div key={m.id} className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 p-2"><span>{new Date(m.createdAt).toLocaleString("en-KE")} · {m.type.replaceAll("_"," ")}</span><span className={m.quantityDelta<0?"text-rose-300":"text-emerald-300"}>{m.quantityDelta>0?"+":""}{m.quantityDelta} pieces</span><span>{m.reference ? `Receipt / ref: ${m.reference}` : m.note || "Stock record"}{m.note&&m.reference?` · ${m.note}`:""}</span></div>)}{!movements.some(m=>m.productId===row.product.id)&&<p className="text-slate-400">No movements for this item yet.</p>}</div></details></td></tr></>)}{!rows.length ? <tr><td colSpan={6} className="py-6 text-center text-slate-400">No stock has been received into this branch yet.</td></tr> : null}</tbody></table></div>
-  </section>;
+  return (
+    <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
+            Independent inventory
+          </p>
+          <h2 className="mt-1 text-xl font-semibold text-white">
+            Branch stock
+          </h2>
+        </div>
+        <span className="text-sm text-slate-400">
+          {rows.length} stocked products
+        </span>
+      </div>
+      <form onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
+        {!manual ? (
+          <div className="md:col-span-2">
+            <input
+              required
+              list="branch-catalogue-products"
+              value={productQuery}
+              onChange={(e) => {
+                const value = e.target.value;
+                setProductQuery(value);
+                selectCatalogueProduct(value);
+              }}
+              placeholder="Search catalogue e.g. 300W Inverter"
+              className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+            />
+            <datalist id="branch-catalogue-products">
+              {products.map((product) => (
+                <option
+                  key={product.id}
+                  value={`${product.name} (${product.sku})`}
+                />
+              ))}
+            </datalist>
+            {selectedInventory ? (
+              <p className="mt-1 text-xs text-amber-200">
+                Already in this branch: {selectedInventory.quantity} pieces.
+                Recording stock will update this existing balance, not create a
+                duplicate.
+              </p>
+            ) : productQuery.trim() ? (
+              <p className="mt-1 text-xs text-cyan-200">No catalogue match. <button type="button" onClick={()=>{setManual(true);setManualName(productQuery);}} className="underline">Add this as a manual product</button>.</p>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <input
+              required
+              value={manualName}
+              onChange={(e) => setManualName(e.target.value)}
+              placeholder="New product name"
+              className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+            />
+            <input
+              value={manualSku}
+              onChange={(e) => setManualSku(e.target.value)}
+              placeholder="SKU (optional)"
+              className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+            />
+          </>
+        )}
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value as typeof type)}
+          className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+        >
+          <option value="RECEIVE">Receive stock</option>
+          <option value="TRANSFER_IN">Transfer in</option>
+          <option value="TRANSFER_OUT">Transfer out</option>
+          <option value="ADJUSTMENT">Manual entry / adjustment</option>
+          <option value="SET">Set exact stock level</option>
+        </select>
+        <input
+          required
+          min={type === "SET" ? "0" : "1"}
+          type="number"
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+          className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+        />
+        <button
+          disabled={saving || (!manual && !productId)}
+          className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
+        >
+          {saving
+            ? "Saving…"
+            : selectedInventory
+              ? "Update stock"
+              : "Record stock"}
+        </button>
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Delivery note / reason (optional)"
+          className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-5"
+        />
+        {manual ||
+        products.find((item) => item.id === productId)?.lastBuyingPrice ==
+          null ? (
+          <input
+            type="number"
+            min="0"
+            value={buyingPrice}
+            onChange={(e) => setBuyingPrice(e.target.value)}
+            placeholder="Buying price (required if missing)"
+            className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+          />
+        ) : (
+          <p className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">
+            Buying price from catalogue: KES{" "}
+            {Number(
+              products.find((item) => item.id === productId)?.lastBuyingPrice ??
+                0,
+            ).toLocaleString()}
+          </p>
+        )}
+        {manual ? (
+          <input
+            type="number"
+            min="0"
+            value={sellingPrice}
+            onChange={(e) => setSellingPrice(e.target.value)}
+            placeholder="Selling price"
+            className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+          />
+        ) : (
+          <p className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">
+            Selling price from catalogue: KES{" "}
+            {Number(
+              products.find((item) => item.id === productId)?.sellingPrice ?? 0,
+            ).toLocaleString()}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => setManual(!manual)}
+          className="text-left text-sm font-semibold text-cyan-200"
+        >
+          {manual
+            ? "← Use catalogue product"
+            : "+ Manual item not in catalogue"}
+        </button>
+      </form>
+      {message ? (
+        <p className="mt-3 text-sm text-amber-200">{message}</p>
+      ) : null}
+      <div className="mt-5 grid gap-3 md:grid-cols-3">
+        <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
+          Items in stock{" "}
+          <strong className="float-right">
+            {rows.reduce((sum, row) => sum + row.quantity, 0)}
+          </strong>
+        </div>
+        <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
+          Expected cost{" "}
+          <strong className="float-right">
+            KES{" "}
+            {rows
+              .reduce(
+                (sum, row) =>
+                  sum + row.quantity * Number(row.product.lastBuyingPrice ?? 0),
+                0,
+              )
+              .toLocaleString()}
+          </strong>
+        </div>
+        <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
+          Expected selling value{" "}
+          <strong className="float-right">
+            KES{" "}
+            {rows
+              .reduce(
+                (sum, row) =>
+                  sum + row.quantity * Number(row.product.sellingPrice),
+                0,
+              )
+              .toLocaleString()}
+          </strong>
+        </div>
+      </div>
+      <div className="mt-5 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400">
+            <tr>
+              <th className="pb-2">Product</th>
+              <th className="pb-2">SKU</th>
+              <th className="pb-2 text-right">In stock</th>
+              <th className="pb-2 text-right">Buying price</th>
+              <th className="pb-2 text-right">Selling price</th>
+              <th className="pb-2 text-right">Admin actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <>
+                <tr key={row.id} className="border-b border-white/5">
+                  <td className="py-3 font-medium text-white">
+                    {row.product.name}
+                  </td>
+                  <td className="py-3 text-slate-400">{row.product.sku}</td>
+                  <td
+                    className={`py-3 text-right font-semibold ${row.quantity <= row.minStockLevel ? "text-rose-300" : "text-emerald-300"}`}
+                  >
+                    {row.quantity}
+                  </td>
+                  <td className="py-3 text-right text-slate-300">
+                    KES{" "}
+                    {Number(row.product.lastBuyingPrice ?? 0).toLocaleString()}
+                  </td>
+                  <td className="py-3 text-right text-slate-300">
+                    KES {Number(row.product.sellingPrice).toLocaleString()}
+                  </td>
+                  <td className="py-3">
+                    <div className="flex justify-end gap-2">
+                      <input
+                        defaultValue={row.quantity}
+                        min="0"
+                        type="number"
+                        aria-label={`Set ${row.product.name} quantity`}
+                        className="w-20 rounded-lg border border-white/15 bg-slate-950 px-2 py-1 text-right"
+                        onBlur={(e) => {
+                          const value = Number(e.currentTarget.value);
+                          if (Number.isInteger(value) && value !== row.quantity)
+                            void setBalance(row, value);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void setBalance(row, 0, true)}
+                        className="rounded-lg border border-rose-400/40 px-2 py-1 text-xs text-rose-200"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr key={`${row.id}-audit`}>
+                  <td colSpan={6} className="pb-3">
+                    <details className="rounded-lg bg-slate-950/60 px-3 py-2">
+                      <summary className="cursor-pointer text-xs font-semibold text-cyan-200">
+                        Audit trail for this product (
+                        {
+                          movements.filter(
+                            (m) => m.productId === row.product.id,
+                          ).length
+                        }{" "}
+                        movements)
+                      </summary>
+                      <div className="mt-2 space-y-1 text-xs">
+                        {movements
+                          .filter((m) => m.productId === row.product.id)
+                          .map((m) => (
+                            <div
+                              key={m.id}
+                              className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 p-2"
+                            >
+                              <span>
+                                {new Date(m.createdAt).toLocaleString("en-KE")}{" "}
+                                · {m.type.replaceAll("_", " ")}
+                              </span>
+                              <span
+                                className={
+                                  m.quantityDelta < 0
+                                    ? "text-rose-300"
+                                    : "text-emerald-300"
+                                }
+                              >
+                                {m.quantityDelta > 0 ? "+" : ""}
+                                {m.quantityDelta} pieces
+                              </span>
+                              <span>
+                                {m.reference
+                                  ? `Receipt / ref: ${m.reference}`
+                                  : m.note || "Stock record"}
+                                {m.note && m.reference ? ` · ${m.note}` : ""}
+                              </span>
+                            </div>
+                          ))}
+                        {!movements.some(
+                          (m) => m.productId === row.product.id,
+                        ) && (
+                          <p className="text-slate-400">
+                            No movements for this item yet.
+                          </p>
+                        )}
+                      </div>
+                    </details>
+                  </td>
+                </tr>
+              </>
+            ))}
+            {!rows.length ? (
+              <tr>
+                <td colSpan={6} className="py-6 text-center text-slate-400">
+                  No stock has been received into this branch yet.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
 }
