@@ -70,6 +70,15 @@ export default function StockManagementClient({
     { productId: inventory[0]?.product.id ?? "", quantity: "1" },
   ]);
   const [restockNote, setRestockNote] = useState("");
+  const [weeklyCounts, setWeeklyCounts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      inventory.map((row) => [row.product.id, String(row.quantity)]),
+    ),
+  );
+  const [weeklyReasons, setWeeklyReasons] = useState<Record<string, string>>(
+    {},
+  );
+  const [weeklyNote, setWeeklyNote] = useState("");
   async function allocate() {
     if (!receiptId) return setMessage("Choose your printed receipt.");
     setBusy(true);
@@ -163,6 +172,42 @@ export default function StockManagementClient({
     setRestockLines([
       { productId: inventory[0]?.product.id ?? "", quantity: "1" },
     ]);
+  }
+  async function submitWeeklyCount() {
+    const items = inventory.map((row) => ({
+      productId: row.product.id,
+      actualQuantity: Number(weeklyCounts[row.product.id]),
+      varianceReason: weeklyReasons[row.product.id] || undefined,
+    }));
+    if (
+      items.some(
+        (item) =>
+          !Number.isInteger(item.actualQuantity) || item.actualQuantity < 0,
+      )
+    )
+      return setMessage("Enter a valid physical count for every product.");
+    if (
+      items.some(
+        (item) =>
+          item.actualQuantity !==
+            inventory.find((row) => row.product.id === item.productId)
+              ?.quantity && !item.varianceReason,
+      )
+    )
+      return setMessage("Choose a reason for every stock variance.");
+    setBusy(true);
+    const r = await fetch(`/api/branches/${branch.id}/stock-takes${suffix}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ items, note: weeklyNote }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    setMessage(
+      r.ok
+        ? "Weekly stock take submitted for admin approval. Stock has not changed."
+        : d.error || "Could not submit weekly stock take",
+    );
   }
   const productSelect = (line: Line, i: number) => (
     <select
@@ -373,26 +418,163 @@ export default function StockManagementClient({
           )}
         </div>
       </section>
+      <section className="rounded-3xl border border-violet-400/20 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">Weekly stock take</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Count physical stock weekly. Differences are sent to admin for
+          approval; this does not change stock automatically.
+        </p>
+        <div className="mt-3 space-y-2">
+          {inventory.map((row) => {
+            const actual = weeklyCounts[row.product.id] ?? "";
+            const differs = Number(actual) !== row.quantity;
+            return (
+              <div
+                key={row.id}
+                className="grid gap-2 rounded-xl bg-slate-950 p-3 md:grid-cols-[1fr_130px_220px]"
+              >
+                <span>
+                  <strong>{row.product.name}</strong>
+                  <small className="ml-2 text-slate-400">
+                    System: {row.quantity}
+                  </small>
+                </span>
+                <input
+                  min="0"
+                  type="number"
+                  value={actual}
+                  onChange={(e) =>
+                    setWeeklyCounts((counts) => ({
+                      ...counts,
+                      [row.product.id]: e.target.value,
+                    }))
+                  }
+                  aria-label={`Physical count for ${row.product.name}`}
+                  className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2"
+                />
+                {differs ? (
+                  <select
+                    value={weeklyReasons[row.product.id] ?? ""}
+                    onChange={(e) =>
+                      setWeeklyReasons((reasons) => ({
+                        ...reasons,
+                        [row.product.id]: e.target.value,
+                      }))
+                    }
+                    className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2"
+                  >
+                    <option value="">Reason for variance</option>
+                    <option value="COUNTING_ERROR">Counting error</option>
+                    <option value="DAMAGE">Damage</option>
+                    <option value="DEFECTIVE">Defective</option>
+                    <option value="RETURN_EXCHANGE">Return / exchange</option>
+                    <option value="THEFT_LOSS_SUSPECTED">
+                      Theft / loss suspected
+                    </option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                ) : (
+                  <span className="text-sm text-emerald-300">
+                    Matches system
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <input
+          value={weeklyNote}
+          onChange={(e) => setWeeklyNote(e.target.value)}
+          placeholder="Weekly stock-take notes (optional)"
+          className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
+        />
+        <button
+          disabled={busy || !inventory.length}
+          onClick={() => void submitWeeklyCount()}
+          className="mt-3 rounded-xl bg-violet-300 px-4 py-2 font-semibold text-slate-950"
+        >
+          Submit weekly stock take
+        </button>
+      </section>
       <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Request restock</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Select one or more low-stock products and quantities. Admin approval sends them to your acceptance list.
+          Select one or more low-stock products and quantities. Admin approval
+          sends them to your acceptance list.
         </p>
         <div className="mt-3 space-y-2">
           {restockLines.map((line, i) => (
             <div key={i} className="grid gap-2 md:grid-cols-[1fr_140px_auto]">
-              <select value={line.productId} onChange={(e) => setRestockLines((rows) => rows.map((row, index) => index === i ? { ...row, productId: e.target.value } : row))} className="rounded-xl border border-white/15 bg-slate-950 p-3">
-                {inventory.map((row) => <option key={row.product.id} value={row.product.id}>{row.product.name} ({row.quantity} in stock)</option>)}
+              <select
+                value={line.productId}
+                onChange={(e) =>
+                  setRestockLines((rows) =>
+                    rows.map((row, index) =>
+                      index === i ? { ...row, productId: e.target.value } : row,
+                    ),
+                  )
+                }
+                className="rounded-xl border border-white/15 bg-slate-950 p-3"
+              >
+                {inventory.map((row) => (
+                  <option key={row.product.id} value={row.product.id}>
+                    {row.product.name} ({row.quantity} in stock)
+                  </option>
+                ))}
               </select>
-              <input min="1" type="number" value={line.quantity} onChange={(e) => setRestockLines((rows) => rows.map((row, index) => index === i ? { ...row, quantity: e.target.value } : row))} className="rounded-xl border border-white/15 bg-slate-950 p-3" />
-              {restockLines.length > 1 ? <button onClick={() => setRestockLines((rows) => rows.filter((_, index) => index !== i))} className="text-rose-200">Remove</button> : null}
+              <input
+                min="1"
+                type="number"
+                value={line.quantity}
+                onChange={(e) =>
+                  setRestockLines((rows) =>
+                    rows.map((row, index) =>
+                      index === i ? { ...row, quantity: e.target.value } : row,
+                    ),
+                  )
+                }
+                className="rounded-xl border border-white/15 bg-slate-950 p-3"
+              />
+              {restockLines.length > 1 ? (
+                <button
+                  onClick={() =>
+                    setRestockLines((rows) =>
+                      rows.filter((_, index) => index !== i),
+                    )
+                  }
+                  className="text-rose-200"
+                >
+                  Remove
+                </button>
+              ) : null}
             </div>
           ))}
         </div>
-        <input value={restockNote} onChange={(e) => setRestockNote(e.target.value)} placeholder="Reason or delivery note (optional)" className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 p-3" />
+        <input
+          value={restockNote}
+          onChange={(e) => setRestockNote(e.target.value)}
+          placeholder="Reason or delivery note (optional)"
+          className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
+        />
         <div className="mt-3 flex gap-3">
-          <button onClick={() => setRestockLines((rows) => [...rows, { productId: inventory[0]?.product.id ?? "", quantity: "1" }])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add item</button>
-          <button disabled={busy || !inventory.length} onClick={() => void requestRestock()} className="rounded-xl bg-amber-300 px-4 py-2 font-semibold text-slate-950">Submit restock request</button>
+          <button
+            onClick={() =>
+              setRestockLines((rows) => [
+                ...rows,
+                { productId: inventory[0]?.product.id ?? "", quantity: "1" },
+              ])
+            }
+            className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200"
+          >
+            + Add item
+          </button>
+          <button
+            disabled={busy || !inventory.length}
+            onClick={() => void requestRestock()}
+            className="rounded-xl bg-amber-300 px-4 py-2 font-semibold text-slate-950"
+          >
+            Submit restock request
+          </button>
         </div>
       </section>
       {requests.some(

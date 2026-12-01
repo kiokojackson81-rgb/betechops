@@ -3275,6 +3275,37 @@ model BranchStockRequest {
   @@index([shopId, status])
 }
 
+enum BranchStockTakeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model BranchStockTake {
+  id String @id @default(cuid())
+  shopId String
+  submittedById String
+  status BranchStockTakeStatus @default(PENDING)
+  note String?
+  createdAt DateTime @default(now())
+  reviewedById String?
+  reviewedAt DateTime?
+  reviewNote String?
+  @@index([shopId, status])
+}
+
+model BranchStockTakeItem {
+  id String @id @default(cuid())
+  stockTakeId String
+  productId String
+  expectedQuantity Int
+  actualQuantity Int
+  varianceReason String?
+  note String?
+  @@index([stockTakeId])
+  @@index([productId])
+}
+
 enum WeeklySaleSource {
   AUTOMATIC
   MANUAL

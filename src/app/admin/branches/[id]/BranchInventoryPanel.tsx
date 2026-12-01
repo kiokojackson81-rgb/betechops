@@ -46,12 +46,24 @@ export default function BranchInventoryPanel({
   products,
   movements,
   pendingStock,
+  pendingStockTakes,
 }: {
   branchId: string;
   initialRows: Row[];
   products: Product[];
   movements: Movement[];
   pendingStock: PendingStock[];
+  pendingStockTakes: Array<{
+    id: string;
+    note: string | null;
+    items: Array<{
+      id: string;
+      expectedQuantity: number;
+      actualQuantity: number;
+      varianceReason: string | null;
+      product?: Product;
+    }>;
+  }>;
 }) {
   const [rows, setRows] = useState(initialRows);
   const [productId, setProductId] = useState("");
@@ -71,15 +83,28 @@ export default function BranchInventoryPanel({
   const selectedInventory = rows.find((row) => row.product.id === productId);
   const selectCatalogueProduct = (value: string) => {
     const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (!normalized) { setProductId(""); return; }
+    if (!normalized) {
+      setProductId("");
+      return;
+    }
     const match = products.find((product) => {
       const name = product.name.toLowerCase().replace(/[^a-z0-9]/g, "");
       const sku = product.sku.toLowerCase().replace(/[^a-z0-9]/g, "");
-      return name.includes(normalized) || sku.includes(normalized) || normalized.includes(name) || normalized.includes(sku);
+      return (
+        name.includes(normalized) ||
+        sku.includes(normalized) ||
+        normalized.includes(name) ||
+        normalized.includes(sku)
+      );
     });
-    if (!match) { setProductId(""); return; }
+    if (!match) {
+      setProductId("");
+      return;
+    }
     setProductId(match.id);
-    setBuyingPrice(match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice));
+    setBuyingPrice(
+      match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice),
+    );
     setSellingPrice(String(match.sellingPrice));
   };
 
@@ -138,10 +163,34 @@ export default function BranchInventoryPanel({
 
   async function reviewRestock(id: string, action: "APPROVE" | "REJECT") {
     setSaving(true);
-    const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/stock-requests/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    const res = await fetch(
+      `/api/branches/${encodeURIComponent(branchId)}/stock-requests/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      },
+    );
     const data = await res.json();
     setSaving(false);
-    if (!res.ok) return setMessage(data.error || "Could not update restock request");
+    if (!res.ok)
+      return setMessage(data.error || "Could not update restock request");
+    window.location.reload();
+  }
+  async function reviewStockTake(id: string, action: "APPROVE" | "REJECT") {
+    setSaving(true);
+    const res = await fetch(
+      `/api/branches/${encodeURIComponent(branchId)}/stock-takes/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      },
+    );
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok)
+      return setMessage(data.error || "Could not review weekly stock take");
     window.location.reload();
   }
 
@@ -256,7 +305,20 @@ export default function BranchInventoryPanel({
                 duplicate.
               </p>
             ) : productQuery.trim() ? (
-              <p className="mt-1 text-xs text-cyan-200">No catalogue match. <button type="button" onClick={()=>{setManual(true);setManualName(productQuery);}} className="underline">Add this as a manual product</button>.</p>
+              <p className="mt-1 text-xs text-cyan-200">
+                No catalogue match.{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManual(true);
+                    setManualName(productQuery);
+                  }}
+                  className="underline"
+                >
+                  Add this as a manual product
+                </button>
+                .
+              </p>
             ) : null}
           </div>
         ) : (
@@ -363,30 +425,157 @@ export default function BranchInventoryPanel({
       ) : null}
       {pendingStock.some((entry) => entry.status === "APPROVED") ? (
         <section className="mt-5 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 p-4">
-          <h3 className="font-semibold text-cyan-100">Products waiting acceptance</h3>
-          <p className="mt-1 text-sm text-slate-400">These deliveries are not included in available stock or stock value until assigned staff confirm physical receipt.</p>
+          <h3 className="font-semibold text-cyan-100">
+            Products waiting acceptance
+          </h3>
+          <p className="mt-1 text-sm text-slate-400">
+            These deliveries are not included in available stock or stock value
+            until assigned staff confirm physical receipt.
+          </p>
           <div className="mt-3 space-y-2">
-            {pendingStock.filter((entry) => entry.status === "APPROVED").map((entry) => (
-              <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-sm">
-                <span><strong className="text-white">{entry.product.name}</strong>{entry.product.sku ? <span className="text-slate-400"> · {entry.product.sku}</span> : null}</span>
-                <span className="font-semibold text-amber-200">{entry.quantity} pieces · Waiting for acceptance</span>
-                {entry.note ? <span className="w-full text-xs text-slate-400">{entry.note}</span> : null}
-              </div>
-            ))}
+            {pendingStock
+              .filter((entry) => entry.status === "APPROVED")
+              .map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-sm"
+                >
+                  <span>
+                    <strong className="text-white">{entry.product.name}</strong>
+                    {entry.product.sku ? (
+                      <span className="text-slate-400">
+                        {" "}
+                        · {entry.product.sku}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="font-semibold text-amber-200">
+                    {entry.quantity} pieces · Waiting for acceptance
+                  </span>
+                  {entry.note ? (
+                    <span className="w-full text-xs text-slate-400">
+                      {entry.note}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
           </div>
         </section>
       ) : null}
       {pendingStock.some((entry) => entry.status === "PENDING") ? (
-        <section className="mt-5 rounded-2xl border border-amber-400/25 bg-amber-950/10 p-4"><h3 className="font-semibold text-amber-100">Staff restock requests</h3><p className="mt-1 text-sm text-slate-400">Approve to send the item to staff for physical acceptance.</p><div className="mt-3 space-y-2">{pendingStock.filter((entry) => entry.status === "PENDING").map((entry) => <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 px-3 py-2 text-sm"><span><strong>{entry.product.name}</strong> · {entry.quantity} pieces</span><span className="flex gap-2"><button disabled={saving} onClick={() => void reviewRestock(entry.id, "APPROVE")} className="rounded-lg bg-emerald-400 px-3 py-1 text-slate-950">Approve</button><button disabled={saving} onClick={() => void reviewRestock(entry.id, "REJECT")} className="rounded-lg border border-rose-400/40 px-3 py-1 text-rose-200">Reject</button></span></div>)}</div></section>
+        <section className="mt-5 rounded-2xl border border-amber-400/25 bg-amber-950/10 p-4">
+          <h3 className="font-semibold text-amber-100">
+            Staff restock requests
+          </h3>
+          <p className="mt-1 text-sm text-slate-400">
+            Approve to send the item to staff for physical acceptance.
+          </p>
+          <div className="mt-3 space-y-2">
+            {pendingStock
+              .filter((entry) => entry.status === "PENDING")
+              .map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 px-3 py-2 text-sm"
+                >
+                  <span>
+                    <strong>{entry.product.name}</strong> · {entry.quantity}{" "}
+                    pieces
+                  </span>
+                  <span className="flex gap-2">
+                    <button
+                      disabled={saving}
+                      onClick={() => void reviewRestock(entry.id, "APPROVE")}
+                      className="rounded-lg bg-emerald-400 px-3 py-1 text-slate-950"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      disabled={saving}
+                      onClick={() => void reviewRestock(entry.id, "REJECT")}
+                      className="rounded-lg border border-rose-400/40 px-3 py-1 text-rose-200"
+                    >
+                      Reject
+                    </button>
+                  </span>
+                </div>
+              ))}
+          </div>
+        </section>
       ) : null}
-      {pendingStock.some((entry) => entry.status === "REJECTED" && entry.note?.includes("Staff dispute:")) ? (
+      {pendingStockTakes.length ? (
+        <section className="mt-5 rounded-2xl border border-violet-400/25 bg-violet-950/10 p-4">
+          <h3 className="font-semibold text-violet-100">
+            Weekly stock takes awaiting review
+          </h3>
+          {pendingStockTakes.map((take) => (
+            <div
+              key={take.id}
+              className="mt-3 rounded-xl bg-slate-950/70 p-3 text-sm"
+            >
+              <div className="space-y-1">
+                {take.items.map((item) => (
+                  <p key={item.id}>
+                    <strong>{item.product?.name || "Product"}</strong>: system{" "}
+                    {item.expectedQuantity}, counted {item.actualQuantity}
+                    {item.varianceReason
+                      ? ` · ${item.varianceReason.replaceAll("_", " ")}`
+                      : ""}
+                  </p>
+                ))}
+              </div>
+              {take.note ? (
+                <p className="mt-2 text-slate-400">{take.note}</p>
+              ) : null}
+              <div className="mt-3 flex gap-2">
+                <button
+                  disabled={saving}
+                  onClick={() => void reviewStockTake(take.id, "APPROVE")}
+                  className="rounded-lg bg-emerald-400 px-3 py-1 text-slate-950"
+                >
+                  Approve & adjust
+                </button>
+                <button
+                  disabled={saving}
+                  onClick={() => void reviewStockTake(take.id, "REJECT")}
+                  className="rounded-lg border border-rose-400/40 px-3 py-1 text-rose-200"
+                >
+                  Reject
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {pendingStock.some(
+        (entry) =>
+          entry.status === "REJECTED" && entry.note?.includes("Staff dispute:"),
+      ) ? (
         <section className="mt-5 rounded-2xl border border-rose-400/25 bg-rose-950/10 p-4">
           <h3 className="font-semibold text-rose-100">Staff-disputed stock</h3>
-          <p className="mt-1 text-sm text-slate-400">Review the reason, then correct the product quantity below or record a replacement delivery.</p>
+          <p className="mt-1 text-sm text-slate-400">
+            Review the reason, then correct the product quantity below or record
+            a replacement delivery.
+          </p>
           <div className="mt-3 space-y-2">
-            {pendingStock.filter((entry) => entry.status === "REJECTED" && entry.note?.includes("Staff dispute:")).map((entry) => (
-              <div key={entry.id} className="rounded-xl bg-slate-950/70 px-3 py-2 text-sm"><strong className="text-white">{entry.product.name}</strong> · {entry.quantity} pieces<p className="mt-1 text-rose-200">{entry.note?.split("Staff dispute:").pop()}</p></div>
-            ))}
+            {pendingStock
+              .filter(
+                (entry) =>
+                  entry.status === "REJECTED" &&
+                  entry.note?.includes("Staff dispute:"),
+              )
+              .map((entry) => (
+                <div
+                  key={entry.id}
+                  className="rounded-xl bg-slate-950/70 px-3 py-2 text-sm"
+                >
+                  <strong className="text-white">{entry.product.name}</strong> ·{" "}
+                  {entry.quantity} pieces
+                  <p className="mt-1 text-rose-200">
+                    {entry.note?.split("Staff dispute:").pop()}
+                  </p>
+                </div>
+              ))}
           </div>
         </section>
       ) : null}
