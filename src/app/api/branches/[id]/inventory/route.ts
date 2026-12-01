@@ -59,6 +59,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (parsed.data.lossReason && (!isPrivileged || !parsed.data.note)) return NextResponse.json({ error: "Damage, defect, loss, and theft records require a supervisor note" }, { status: 400 });
     if ((parsed.data.buyingPrice !== undefined || parsed.data.sellingPrice !== undefined) && !isPrivileged) return NextResponse.json({ error: "Only admin can set stock prices" }, { status: 403 });
     if (isPrivileged && (parsed.data.buyingPrice !== undefined || parsed.data.sellingPrice !== undefined)) await prisma.product.update({ where: { id: product.id }, data: { ...(parsed.data.buyingPrice !== undefined ? { lastBuyingPrice: parsed.data.buyingPrice } : {}), ...(parsed.data.sellingPrice !== undefined ? { sellingPrice: parsed.data.sellingPrice } : {}) } });
+    // Stock entered by admin is not available until the assigned branch staff
+    // confirms physical receipt. This prevents unverified deliveries from
+    // inflating the balance.
+    if (isPrivileged && parsed.data.type === "RECEIVE" && parsed.data.setQuantity === undefined) {
+      const receiver = await prisma.userShop.findFirst({ where: { shopId: id, roleAtShop: "ATTENDANT" }, select: { userId: true } });
+      if (receiver) {
+        const request = await prisma.branchStockRequest.create({ data: { shopId: id, productId: product.id, quantity: parsed.data.quantity, status: "APPROVED", requestedById: receiver.userId, approvedById: actorId, approvedAt: new Date(), note: parsed.data.note || "Admin stock entry awaiting staff confirmation" } });
+        return NextResponse.json({ ok: true, pendingConfirmation: true, request });
+      }
+    }
     const inventory = await prisma.$transaction(async (tx) => {
       if (parsed.data.type === "SALE") {
         await syncBranchSaleStock(tx, { shopId: id, productId: product.id, quantity: parsed.data.quantity, reference: `RECEIPT:${parsed.data.receiptNumber}`, actorId });

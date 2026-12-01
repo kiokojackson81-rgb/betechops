@@ -19,5 +19,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only the requesting staff member can confirm receipt" }, { status: 403 });
     const updated = await prisma.$transaction(async tx => { await recordBranchStockMovement(tx, { shopId, productId: request.productId, quantityDelta: request.quantity, type: "RECEIVE", actorId, reference: `STOCK-REQUEST:${request.id}`, note: `Confirmed stock request ${request.id}` }); return tx.branchStockRequest.update({ where: { id: request.id }, data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() } }); }); return NextResponse.json({ request: updated });
   }
+  if (action === "DISPUTE") {
+    if (request.status !== "APPROVED") return NextResponse.json({ error: "Only pending delivery confirmations can be disputed" }, { status: 400 });
+    if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only assigned branch staff can dispute this stock entry" }, { status: 403 });
+    const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status: "REJECTED", receivedById: actorId, receivedAt: new Date(), note: `${request.note || ""}${request.note ? " · " : ""}Disputed by staff` } });
+    return NextResponse.json({ request: updated });
+  }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }
