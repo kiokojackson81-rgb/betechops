@@ -972,8 +972,9 @@ export default function AttendantOnlineClient({ mode = "online" }: { mode?: "onl
   const receiptsHistoryHref = userId
     ? `/attendant/online/receipts?view=history&attendantId=${encodeURIComponent(userId)}&start=${encodeURIComponent(
         period.start.toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }),
-      )}&end=${encodeURIComponent(period.end.toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }))}`
-    : "/attendant/online/receipts?view=history";
+      )}&end=${encodeURIComponent(period.end.toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }))}${impersonateId ? `&impersonateId=${encodeURIComponent(impersonateId)}` : ""}`
+    : `/attendant/online/receipts?view=history${impersonateId ? `&impersonateId=${encodeURIComponent(impersonateId)}` : ""}`;
+  const createReceiptHref = `/attendant/online/receipts?view=create${impersonateId ? `&impersonateId=${encodeURIComponent(impersonateId)}` : ""}`;
   const { locked: statsLocked, toggle: toggleStatsLock } = useCardLock("onlineops:quickstats");
   const displayName = userName || userEmail || (isGeneralOpsView ? "Operations team" : "Online attendant");
   const dashboardKpis = [
@@ -1245,7 +1246,7 @@ export default function AttendantOnlineClient({ mode = "online" }: { mode?: "onl
                 <p className="mt-1 text-xs text-slate-400">Open routine work without leaving the dashboard context.</p>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <Link href="/attendant/online/receipts?view=create" className="rounded-2xl bg-emerald-500 px-3 py-3 text-center text-sm font-semibold text-black">Create receipt</Link>
+                <Link href={createReceiptHref} className="rounded-2xl bg-emerald-500 px-3 py-3 text-center text-sm font-semibold text-black">Create receipt</Link>
                 <Link href={receiptsHistoryHref} className="rounded-2xl border border-white/10 px-3 py-3 text-center text-sm text-slate-200 hover:bg-white/5">Receipt history</Link>
                 <a href={performanceReportHref} download className="rounded-2xl border border-white/10 px-3 py-3 text-center text-sm text-slate-200 hover:bg-white/5">Performance PDF</a>
                 <Link href={wellnessHref} className="rounded-2xl border border-white/10 px-3 py-3 text-center text-sm text-slate-200 hover:bg-white/5">Wellness</Link>
