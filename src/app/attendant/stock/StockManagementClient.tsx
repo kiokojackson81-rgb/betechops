@@ -56,6 +56,7 @@ export default function StockManagementClient({
     ? `?impersonateId=${encodeURIComponent(params.get("impersonateId")!)}`
     : "";
   const [receiptId, setReceiptId] = useState(receipts[0]?.id ?? "");
+  const [receiptError, setReceiptError] = useState("");
   const [lines, setLines] = useState<Line[]>([
     { productId: products[0]?.id ?? "", quantity: "1" },
   ]);
@@ -80,7 +81,11 @@ export default function StockManagementClient({
   );
   const [weeklyNote, setWeeklyNote] = useState("");
   async function allocate() {
-    if (!receiptId) return setMessage("Choose your printed receipt.");
+    if (!receiptId) {
+      setReceiptError("Select the printed receipt number before deducting stock.");
+      return;
+    }
+    setReceiptError("");
     setBusy(true);
     const r = await fetch(
       `/api/branches/${branch.id}/receipt-allocations${suffix}`,
@@ -247,7 +252,7 @@ export default function StockManagementClient({
         </h2>
         <select
           value={receiptId}
-          onChange={(e) => setReceiptId(e.target.value)}
+          onChange={(e) => { setReceiptId(e.target.value); setReceiptError(""); }}
           className="mt-4 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
         >
           <option value="">Select your printed receipt</option>
@@ -257,6 +262,7 @@ export default function StockManagementClient({
             </option>
           ))}
         </select>
+        {receiptError ? <p role="alert" className="mt-2 text-sm font-medium text-rose-300">{receiptError}</p> : null}
         <div className="mt-3 space-y-2">
           {lines.map((line, i) => (
             <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px_auto]">
