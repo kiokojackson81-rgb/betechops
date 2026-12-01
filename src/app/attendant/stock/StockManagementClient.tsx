@@ -1,12 +1,494 @@
 "use client";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-type Product={id:string;name:string;sku:string;sellingPrice?:number;available?:number}; type Line={productId:string;quantity:string}; type Movement={id:string;productId:string;quantityDelta:number;type:string;note:string|null;reference?:string|null;createdAt:Date;product:{name:string;sku:string}};
-type Props={branch:{id:string;name:string};inventory:Array<{id:string;quantity:number;product:Product}>;products:Product[];pendingProducts:Product[];receipts:Array<{id:string;receiptNumber:string|null;order:{orderNumber:string;customerName:string}}> ;requests:Array<{id:string;productId:string;quantity:number;status:string;note:string|null}>;canManage:boolean;unexplainedLosses:number;movements:Movement[]};
-export default function StockManagementClient({branch,inventory,products,pendingProducts,receipts,requests,canManage,unexplainedLosses,movements}:Props){
- const params=useSearchParams(); const suffix=params.get("impersonateId")?`?impersonateId=${encodeURIComponent(params.get("impersonateId")!)}`:""; const [receiptId,setReceiptId]=useState(receipts[0]?.id??""); const [lines,setLines]=useState<Line[]>([{productId:products[0]?.id??"",quantity:"1"}]); const [message,setMessage]=useState(""); const [busy,setBusy]=useState(false); const [disputeId,setDisputeId]=useState(""); const [disputeReason,setDisputeReason]=useState("SHORT_DELIVERY"); const [disputeQuantity,setDisputeQuantity]=useState(""); const [receivedQuantity,setReceivedQuantity]=useState(""); const [disputeDetails,setDisputeDetails]=useState("");
- async function allocate(){if(!receiptId)return setMessage("Choose your printed receipt.");setBusy(true);const r=await fetch(`/api/branches/${branch.id}/receipt-allocations${suffix}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({receiptId,items:lines.map(x=>({productId:x.productId,quantity:Number(x.quantity)}))})});const d=await r.json();setBusy(false);setMessage(r.ok?"Receipt allocated. Refresh to see the recalculated stock.":d.error||"Could not deduct stock");}
- async function action(id:string,action:string,reason?:string){if(action==="CONFIRM_RECEIVED"&&!window.confirm("Confirm this stock physically arrived."))return; if(action==="DISPUTE"&&!reason?.trim())return setMessage("Choose a dispute reason.");setBusy(true);const r=await fetch(`/api/branches/${branch.id}/stock-requests/${id}${suffix}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({action,reason})});const d=await r.json();setBusy(false);if(r.ok){setMessage(action==="DISPUTE"?"Stock entry disputed and sent to admin.":"Stock confirmed and added to balance.");window.setTimeout(()=>window.location.reload(),350);return;}setMessage(d.error||"Could not update stock entry");}
- const productSelect=(line:Line,i:number)=><select value={line.productId} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,productId:e.target.value}:v))} className="rounded-xl border border-white/15 bg-slate-950 p-3">{products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.available??0}) — KES {Number(p.sellingPrice??0).toLocaleString()}</option>)}</select>;
- return <main className="mx-auto max-w-6xl space-y-6 p-5 text-slate-100"><section className="rounded-3xl border border-emerald-400/25 bg-slate-900 p-6"><p className="text-xs uppercase tracking-[.25em] text-emerald-300">{branch.name}</p><h1 className="mt-2 text-3xl font-semibold">Stock management</h1></section>{unexplainedLosses>0&&<p className="rounded-xl border border-rose-400/40 p-3 text-rose-200">Stock control alert: {unexplainedLosses} unexplained negative adjustments need review.</p>}<section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5"><h2 className="text-xl font-semibold">Deduct kit stock from a receipt</h2><select value={receiptId} onChange={e=>setReceiptId(e.target.value)} className="mt-4 w-full rounded-xl border border-white/15 bg-slate-950 p-3"><option value="">Select your printed receipt</option>{receipts.map(r=><option key={r.id} value={r.id}>{r.receiptNumber??r.order.orderNumber} — {r.order.customerName}</option>)}</select><div className="mt-3 space-y-2">{lines.map((line,i)=><div key={i} className="grid gap-2 md:grid-cols-[1fr_120px_auto]">{productSelect(line,i)}<input min="1" type="number" value={line.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} className="rounded-xl border border-white/15 bg-slate-950 p-3"/>{lines.length>1?<button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))}>Remove</button>:null}</div>)}</div><div className="mt-3 flex gap-3"><button onClick={()=>setLines(x=>[...x,{productId:products[0]?.id??"",quantity:"1"}])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add item</button><button disabled={busy||!products.length} onClick={()=>void allocate()} className="rounded-xl bg-rose-400 px-4 py-2 text-slate-950">Deduct complete receipt</button></div></section><section className="rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-5"><h2 className="text-xl font-semibold">Products waiting acceptance</h2><p className="mt-1 text-sm text-slate-400">These are admin-entered deliveries. Confirming moves each item into Available Mombasa stock.</p><div className="mt-3 space-y-2">{requests.filter(r=>r.status==="APPROVED").map(r=>{const product=pendingProducts.find(p=>p.id===r.productId);const isDisputing=disputeId===r.id;return <div key={r.id} className="rounded-xl bg-slate-950 p-3"><div className="flex flex-wrap justify-between gap-3"><span><strong>{product?.name??"Stock item"}</strong> × {r.quantity}<span className="ml-2 text-sm text-slate-400">Recommended price: KES {Number(product?.sellingPrice??0).toLocaleString()}</span></span><span className="flex gap-3"><button onClick={()=>void action(r.id,"CONFIRM_RECEIVED")} className="text-cyan-300">Accept stock</button><button onClick={()=>{setDisputeId(isDisputing?"":r.id);setDisputeReason("SHORT_DELIVERY");setDisputeQuantity(String(r.quantity));setReceivedQuantity("");setDisputeDetails("");}} className="text-rose-300">Dispute</button></span></div>{isDisputing?<div className="mt-3 grid gap-2 md:grid-cols-2"><select value={disputeReason} onChange={e=>setDisputeReason(e.target.value)} className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"><option value="NOT_RECEIVED">Not received</option><option value="SHORT_DELIVERY">Short delivery / missing pieces</option><option value="DAMAGED_IN_TRANSIT">Damaged in transit</option><option value="DEFECTIVE">Defective / not working</option><option value="WRONG_ITEM">Wrong item delivered</option><option value="OTHER">Other</option></select><input type="number" min="1" max={r.quantity} value={disputeQuantity} onChange={e=>setDisputeQuantity(e.target.value)} placeholder="Quantity disputed" className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"/><input type="number" min="0" max={r.quantity} value={receivedQuantity} onChange={e=>setReceivedQuantity(e.target.value)} placeholder="Quantity physically received" className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"/><input value={disputeDetails} onChange={e=>setDisputeDetails(e.target.value)} placeholder="Details: delivery note, defect or damage" className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"/><button disabled={busy||!Number(disputeQuantity)} onClick={()=>void action(r.id,"DISPUTE",`${disputeReason.replaceAll("_"," ")} | Quantity disputed: ${disputeQuantity} of ${r.quantity}${receivedQuantity!==""?` | Quantity received: ${receivedQuantity}`:""}${disputeDetails.trim()?` | Details: ${disputeDetails.trim()}`:""}`)} className="rounded-lg bg-rose-400 px-3 py-2 text-sm font-semibold text-slate-950 md:col-span-2">Submit dispute to admin</button></div>:null}</div>})}{!requests.some(r=>r.status==="APPROVED")&&<p className="text-sm text-slate-400">No products are waiting acceptance.</p>}</div></section>{requests.some(r=>r.status==="REJECTED"&&r.note?.includes("Staff dispute:"))?<section className="rounded-3xl border border-rose-400/25 bg-slate-900/70 p-5"><h2 className="text-xl font-semibold text-rose-100">Disputed stock entries</h2><p className="mt-1 text-sm text-slate-400">These entries remain recorded for admin review and stock correction.</p><div className="mt-3 space-y-2">{requests.filter(r=>r.status==="REJECTED"&&r.note?.includes("Staff dispute:")).map(r=>{const product=pendingProducts.find(p=>p.id===r.productId);return <div key={r.id} className="rounded-xl bg-slate-950 p-3"><strong>{product?.name??"Stock item"}</strong> × {r.quantity}<p className="mt-1 text-sm text-rose-200">{r.note?.split("Staff dispute:").pop()}</p></div>})}</div></section>:null}{message&&<p className="rounded-xl bg-white/5 p-3 text-amber-200">{message}</p>}<section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5"><h2 className="text-xl font-semibold">Available Mombasa stock</h2><p className="mt-1 text-sm text-slate-400">Open any product to see only its own receipt sales, supplies, adjustments, and incidents.</p><div className="mt-4 space-y-2">{inventory.map(row=>{const audit=movements.filter(m=>m.productId===row.product.id);return <details key={row.id} className="rounded-xl bg-slate-950/70 p-3"><summary className="cursor-pointer"><span className="font-medium">{row.product.name}</span><span className="ml-2 text-sm font-normal text-slate-400">Recommended price: KES {Number(row.product.sellingPrice??0).toLocaleString()}</span><strong className="float-right">{row.quantity} in stock</strong></summary><div className="mt-3 space-y-1 border-t border-white/10 pt-3">{audit.map(m=><div key={m.id} className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 p-2 text-xs"><span>{new Date(m.createdAt).toLocaleString("en-KE")} · {m.type.replaceAll("_"," ")}{m.reference?` · ${m.reference}`:""}{m.note?` · ${m.note}`:""}</span><strong className={m.quantityDelta<0?"text-rose-300":"text-emerald-300"}>{m.quantityDelta>0?"+":""}{m.quantityDelta}</strong></div>)}{!audit.length&&<p className="text-sm text-slate-400">No history for this product yet.</p>}</div></details>})}</div></section></main>;
+type Product = {
+  id: string;
+  name: string;
+  sku: string;
+  sellingPrice?: number;
+  available?: number;
+};
+type Line = { productId: string; quantity: string };
+type Movement = {
+  id: string;
+  productId: string;
+  quantityDelta: number;
+  type: string;
+  note: string | null;
+  reference?: string | null;
+  createdAt: Date;
+  product: { name: string; sku: string };
+};
+type Props = {
+  branch: { id: string; name: string };
+  inventory: Array<{ id: string; quantity: number; product: Product }>;
+  products: Product[];
+  pendingProducts: Product[];
+  receipts: Array<{
+    id: string;
+    receiptNumber: string | null;
+    order: { orderNumber: string; customerName: string };
+  }>;
+  requests: Array<{
+    id: string;
+    productId: string;
+    quantity: number;
+    status: string;
+    note: string | null;
+  }>;
+  canManage: boolean;
+  unexplainedLosses: number;
+  movements: Movement[];
+};
+export default function StockManagementClient({
+  branch,
+  inventory,
+  products,
+  pendingProducts,
+  receipts,
+  requests,
+  canManage,
+  unexplainedLosses,
+  movements,
+}: Props) {
+  const params = useSearchParams();
+  const suffix = params.get("impersonateId")
+    ? `?impersonateId=${encodeURIComponent(params.get("impersonateId")!)}`
+    : "";
+  const [receiptId, setReceiptId] = useState(receipts[0]?.id ?? "");
+  const [lines, setLines] = useState<Line[]>([
+    { productId: products[0]?.id ?? "", quantity: "1" },
+  ]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [disputeId, setDisputeId] = useState("");
+  const [disputeReason, setDisputeReason] = useState("SHORT_DELIVERY");
+  const [disputeQuantity, setDisputeQuantity] = useState("");
+  const [receivedQuantity, setReceivedQuantity] = useState("");
+  const [disputeDetails, setDisputeDetails] = useState("");
+  const [restockLines, setRestockLines] = useState<Line[]>([
+    { productId: inventory[0]?.product.id ?? "", quantity: "1" },
+  ]);
+  const [restockNote, setRestockNote] = useState("");
+  async function allocate() {
+    if (!receiptId) return setMessage("Choose your printed receipt.");
+    setBusy(true);
+    const r = await fetch(
+      `/api/branches/${branch.id}/receipt-allocations${suffix}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          receiptId,
+          items: lines.map((x) => ({
+            productId: x.productId,
+            quantity: Number(x.quantity),
+          })),
+        }),
+      },
+    );
+    const d = await r.json();
+    setBusy(false);
+    setMessage(
+      r.ok
+        ? "Receipt allocated. Refresh to see the recalculated stock."
+        : d.error || "Could not deduct stock",
+    );
+  }
+  async function action(id: string, action: string, reason?: string) {
+    if (
+      action === "CONFIRM_RECEIVED" &&
+      !window.confirm("Confirm this stock physically arrived.")
+    )
+      return;
+    if (
+      action === "DISPUTE" &&
+      (!reason?.trim() || !Number.isInteger(Number(disputeQuantity)))
+    )
+      return setMessage("Choose a reason and valid disputed quantity.");
+    setBusy(true);
+    const r = await fetch(
+      `/api/branches/${branch.id}/stock-requests/${id}${suffix}`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action,
+          reason,
+          disputedQuantity: Number(disputeQuantity),
+        }),
+      },
+    );
+    const d = await r.json();
+    setBusy(false);
+    if (r.ok) {
+      setMessage(
+        action === "DISPUTE"
+          ? "Stock entry disputed and sent to admin."
+          : "Stock confirmed and added to balance.",
+      );
+      window.setTimeout(() => window.location.reload(), 350);
+      return;
+    }
+    setMessage(d.error || "Could not update stock entry");
+  }
+  async function requestRestock() {
+    const items = restockLines.map((line) => ({
+      productId: line.productId,
+      quantity: Number(line.quantity),
+    }));
+    if (
+      items.some(
+        (item) =>
+          !item.productId ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity < 1,
+      )
+    )
+      return setMessage("Choose each product and a valid restock quantity.");
+    setBusy(true);
+    const r = await fetch(
+      `/api/branches/${branch.id}/stock-requests${suffix}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ items, note: restockNote }),
+      },
+    );
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) return setMessage(d.error || "Could not submit restock request");
+    setMessage("Restock request sent to admin for approval.");
+    setRestockNote("");
+    setRestockLines([
+      { productId: inventory[0]?.product.id ?? "", quantity: "1" },
+    ]);
+  }
+  const productSelect = (line: Line, i: number) => (
+    <select
+      value={line.productId}
+      onChange={(e) =>
+        setLines((x) =>
+          x.map((v, n) => (n === i ? { ...v, productId: e.target.value } : v)),
+        )
+      }
+      className="rounded-xl border border-white/15 bg-slate-950 p-3"
+    >
+      {products.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name} ({p.available ?? 0}) — KES{" "}
+          {Number(p.sellingPrice ?? 0).toLocaleString()}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <main className="mx-auto max-w-6xl space-y-6 p-5 text-slate-100">
+      <section className="rounded-3xl border border-emerald-400/25 bg-slate-900 p-6">
+        <p className="text-xs uppercase tracking-[.25em] text-emerald-300">
+          {branch.name}
+        </p>
+        <h1 className="mt-2 text-3xl font-semibold">Stock management</h1>
+      </section>
+      {unexplainedLosses > 0 && (
+        <p className="rounded-xl border border-rose-400/40 p-3 text-rose-200">
+          Stock control alert: {unexplainedLosses} unexplained negative
+          adjustments need review.
+        </p>
+      )}
+      <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">
+          Deduct kit stock from a receipt
+        </h2>
+        <select
+          value={receiptId}
+          onChange={(e) => setReceiptId(e.target.value)}
+          className="mt-4 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
+        >
+          <option value="">Select your printed receipt</option>
+          {receipts.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.receiptNumber ?? r.order.orderNumber} — {r.order.customerName}
+            </option>
+          ))}
+        </select>
+        <div className="mt-3 space-y-2">
+          {lines.map((line, i) => (
+            <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px_auto]">
+              {productSelect(line, i)}
+              <input
+                min="1"
+                type="number"
+                value={line.quantity}
+                onChange={(e) =>
+                  setLines((x) =>
+                    x.map((v, n) =>
+                      n === i ? { ...v, quantity: e.target.value } : v,
+                    ),
+                  )
+                }
+                className="rounded-xl border border-white/15 bg-slate-950 p-3"
+              />
+              {lines.length > 1 ? (
+                <button
+                  onClick={() => setLines((x) => x.filter((_, n) => n !== i))}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex gap-3">
+          <button
+            onClick={() =>
+              setLines((x) => [
+                ...x,
+                { productId: products[0]?.id ?? "", quantity: "1" },
+              ])
+            }
+            className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200"
+          >
+            + Add item
+          </button>
+          <button
+            disabled={busy || !products.length}
+            onClick={() => void allocate()}
+            className="rounded-xl bg-rose-400 px-4 py-2 text-slate-950"
+          >
+            Deduct complete receipt
+          </button>
+        </div>
+      </section>
+      <section className="rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">Products waiting acceptance</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          These are admin-entered deliveries. Confirming moves each item into
+          Available Mombasa stock.
+        </p>
+        <div className="mt-3 space-y-2">
+          {requests
+            .filter((r) => r.status === "APPROVED")
+            .map((r) => {
+              const product = pendingProducts.find((p) => p.id === r.productId);
+              const isDisputing = disputeId === r.id;
+              return (
+                <div key={r.id} className="rounded-xl bg-slate-950 p-3">
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <span>
+                      <strong>{product?.name ?? "Stock item"}</strong> ×{" "}
+                      {r.quantity}
+                      <span className="ml-2 text-sm text-slate-400">
+                        Recommended price: KES{" "}
+                        {Number(product?.sellingPrice ?? 0).toLocaleString()}
+                      </span>
+                    </span>
+                    <span className="flex gap-3">
+                      <button
+                        onClick={() => void action(r.id, "CONFIRM_RECEIVED")}
+                        className="text-cyan-300"
+                      >
+                        Accept stock
+                      </button>
+                      <button
+                        onClick={() => {
+                          setDisputeId(isDisputing ? "" : r.id);
+                          setDisputeReason("SHORT_DELIVERY");
+                          setDisputeQuantity(String(r.quantity));
+                          setReceivedQuantity("");
+                          setDisputeDetails("");
+                        }}
+                        className="text-rose-300"
+                      >
+                        Dispute
+                      </button>
+                    </span>
+                  </div>
+                  {isDisputing ? (
+                    <div className="mt-3 grid gap-2 md:grid-cols-2">
+                      <select
+                        value={disputeReason}
+                        onChange={(e) => setDisputeReason(e.target.value)}
+                        className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"
+                      >
+                        <option value="NOT_RECEIVED">Not received</option>
+                        <option value="SHORT_DELIVERY">
+                          Short delivery / missing pieces
+                        </option>
+                        <option value="DAMAGED_IN_TRANSIT">
+                          Damaged in transit
+                        </option>
+                        <option value="DEFECTIVE">
+                          Defective / not working
+                        </option>
+                        <option value="WRONG_ITEM">Wrong item delivered</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                      <input
+                        type="number"
+                        min="1"
+                        max={r.quantity}
+                        value={disputeQuantity}
+                        onChange={(e) => setDisputeQuantity(e.target.value)}
+                        placeholder="Quantity disputed"
+                        className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        max={r.quantity}
+                        value={receivedQuantity}
+                        onChange={(e) => setReceivedQuantity(e.target.value)}
+                        placeholder="Quantity physically received"
+                        className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"
+                      />
+                      <input
+                        value={disputeDetails}
+                        onChange={(e) => setDisputeDetails(e.target.value)}
+                        placeholder="Details: delivery note, defect or damage"
+                        className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2 text-sm"
+                      />
+                      <button
+                        disabled={busy || !Number(disputeQuantity)}
+                        onClick={() =>
+                          void action(
+                            r.id,
+                            "DISPUTE",
+                            `${disputeReason.replaceAll("_", " ")} | Quantity disputed: ${disputeQuantity} of ${r.quantity}${receivedQuantity !== "" ? ` | Quantity received: ${receivedQuantity}` : ""}${disputeDetails.trim() ? ` | Details: ${disputeDetails.trim()}` : ""}`,
+                          )
+                        }
+                        className="rounded-lg bg-rose-400 px-3 py-2 text-sm font-semibold text-slate-950 md:col-span-2"
+                      >
+                        Submit dispute to admin
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          {!requests.some((r) => r.status === "APPROVED") && (
+            <p className="text-sm text-slate-400">
+              No products are waiting acceptance.
+            </p>
+          )}
+        </div>
+      </section>
+      <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">Request restock</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Select one or more low-stock products and quantities. Admin approval sends them to your acceptance list.
+        </p>
+        <div className="mt-3 space-y-2">
+          {restockLines.map((line, i) => (
+            <div key={i} className="grid gap-2 md:grid-cols-[1fr_140px_auto]">
+              <select value={line.productId} onChange={(e) => setRestockLines((rows) => rows.map((row, index) => index === i ? { ...row, productId: e.target.value } : row))} className="rounded-xl border border-white/15 bg-slate-950 p-3">
+                {inventory.map((row) => <option key={row.product.id} value={row.product.id}>{row.product.name} ({row.quantity} in stock)</option>)}
+              </select>
+              <input min="1" type="number" value={line.quantity} onChange={(e) => setRestockLines((rows) => rows.map((row, index) => index === i ? { ...row, quantity: e.target.value } : row))} className="rounded-xl border border-white/15 bg-slate-950 p-3" />
+              {restockLines.length > 1 ? <button onClick={() => setRestockLines((rows) => rows.filter((_, index) => index !== i))} className="text-rose-200">Remove</button> : null}
+            </div>
+          ))}
+        </div>
+        <input value={restockNote} onChange={(e) => setRestockNote(e.target.value)} placeholder="Reason or delivery note (optional)" className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 p-3" />
+        <div className="mt-3 flex gap-3">
+          <button onClick={() => setRestockLines((rows) => [...rows, { productId: inventory[0]?.product.id ?? "", quantity: "1" }])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add item</button>
+          <button disabled={busy || !inventory.length} onClick={() => void requestRestock()} className="rounded-xl bg-amber-300 px-4 py-2 font-semibold text-slate-950">Submit restock request</button>
+        </div>
+      </section>
+      {requests.some(
+        (r) => r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
+      ) ? (
+        <section className="rounded-3xl border border-rose-400/25 bg-slate-900/70 p-5">
+          <h2 className="text-xl font-semibold text-rose-100">
+            Disputed stock entries
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            These entries remain recorded for admin review and stock correction.
+          </p>
+          <div className="mt-3 space-y-2">
+            {requests
+              .filter(
+                (r) =>
+                  r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
+              )
+              .map((r) => {
+                const product = pendingProducts.find(
+                  (p) => p.id === r.productId,
+                );
+                return (
+                  <div key={r.id} className="rounded-xl bg-slate-950 p-3">
+                    <strong>{product?.name ?? "Stock item"}</strong> ×{" "}
+                    {r.quantity}
+                    <p className="mt-1 text-sm text-rose-200">
+                      {r.note?.split("Staff dispute:").pop()}
+                    </p>
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+      ) : null}
+      {message && (
+        <p className="rounded-xl bg-white/5 p-3 text-amber-200">{message}</p>
+      )}
+      <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">Available Mombasa stock</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Open any product to see only its own receipt sales, supplies,
+          adjustments, and incidents.
+        </p>
+        <div className="mt-4 space-y-2">
+          {inventory.map((row) => {
+            const audit = movements.filter(
+              (m) => m.productId === row.product.id,
+            );
+            return (
+              <details key={row.id} className="rounded-xl bg-slate-950/70 p-3">
+                <summary className="cursor-pointer">
+                  <span className="font-medium">{row.product.name}</span>
+                  <span className="ml-2 text-sm font-normal text-slate-400">
+                    Recommended price: KES{" "}
+                    {Number(row.product.sellingPrice ?? 0).toLocaleString()}
+                  </span>
+                  <strong className="float-right">
+                    {row.quantity} in stock
+                  </strong>
+                </summary>
+                <div className="mt-3 space-y-1 border-t border-white/10 pt-3">
+                  {audit.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 p-2 text-xs"
+                    >
+                      <span>
+                        {new Date(m.createdAt).toLocaleString("en-KE")} ·{" "}
+                        {m.type.replaceAll("_", " ")}
+                        {m.reference ? ` · ${m.reference}` : ""}
+                        {m.note ? ` · ${m.note}` : ""}
+                      </span>
+                      <strong
+                        className={
+                          m.quantityDelta < 0
+                            ? "text-rose-300"
+                            : "text-emerald-300"
+                        }
+                      >
+                        {m.quantityDelta > 0 ? "+" : ""}
+                        {m.quantityDelta}
+                      </strong>
+                    </div>
+                  ))}
+                  {!audit.length && (
+                    <p className="text-sm text-slate-400">
+                      No history for this product yet.
+                    </p>
+                  )}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      </section>
+    </main>
+  );
 }

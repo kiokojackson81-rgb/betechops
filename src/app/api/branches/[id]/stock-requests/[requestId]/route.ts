@@ -26,6 +26,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only assigned branch staff can dispute this stock entry" }, { status: 403 });
     const reason = String(body?.reason || "").trim();
     if (!reason) return NextResponse.json({ error: "Enter a reason for disputing this stock entry" }, { status: 400 });
+    const disputedQuantity = Number(body?.disputedQuantity);
+    if (!Number.isInteger(disputedQuantity) || disputedQuantity < 1 || disputedQuantity > request.quantity) return NextResponse.json({ error: `Disputed quantity must be between 1 and ${request.quantity}` }, { status: 400 });
     const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status: "REJECTED", receivedById: actorId, receivedAt: new Date(), note: `${request.note || ""}${request.note ? " · " : ""}Staff dispute: ${reason}` } });
     return NextResponse.json({ request: updated });
   }

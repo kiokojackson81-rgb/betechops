@@ -26,7 +26,7 @@ export default async function BranchWorkspacePage({ params }: { params: Promise<
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true, lastBuyingPrice: true } } }, orderBy: [{ quantity: "asc" }, { product: { name: "asc" } }] }),
     prisma.product.findMany({ where: { category: "pos", isActive: true }, select: { id: true, name: true, sku: true, sellingPrice: true, lastBuyingPrice: true }, orderBy: { name: "asc" }, take: 500 }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id }, include: { product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" }, take: 200 }),
-    prisma.branchStockRequest.findMany({ where: { shopId: branch.id, status: { in: ["APPROVED", "REJECTED"] } }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.branchStockRequest.findMany({ where: { shopId: branch.id, status: { in: ["PENDING", "APPROVED", "REJECTED"] } }, orderBy: { createdAt: "desc" }, take: 100 }),
   ]);
   const pendingProducts = await prisma.product.findMany({
     where: { id: { in: pendingRequests.map((request) => request.productId) } },

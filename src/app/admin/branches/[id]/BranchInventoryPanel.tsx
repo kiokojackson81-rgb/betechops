@@ -136,6 +136,15 @@ export default function BranchInventoryPanel({
     }
   }
 
+  async function reviewRestock(id: string, action: "APPROVE" | "REJECT") {
+    setSaving(true);
+    const res = await fetch(`/api/branches/${encodeURIComponent(branchId)}/stock-requests/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok) return setMessage(data.error || "Could not update restock request");
+    window.location.reload();
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -366,6 +375,9 @@ export default function BranchInventoryPanel({
             ))}
           </div>
         </section>
+      ) : null}
+      {pendingStock.some((entry) => entry.status === "PENDING") ? (
+        <section className="mt-5 rounded-2xl border border-amber-400/25 bg-amber-950/10 p-4"><h3 className="font-semibold text-amber-100">Staff restock requests</h3><p className="mt-1 text-sm text-slate-400">Approve to send the item to staff for physical acceptance.</p><div className="mt-3 space-y-2">{pendingStock.filter((entry) => entry.status === "PENDING").map((entry) => <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 px-3 py-2 text-sm"><span><strong>{entry.product.name}</strong> · {entry.quantity} pieces</span><span className="flex gap-2"><button disabled={saving} onClick={() => void reviewRestock(entry.id, "APPROVE")} className="rounded-lg bg-emerald-400 px-3 py-1 text-slate-950">Approve</button><button disabled={saving} onClick={() => void reviewRestock(entry.id, "REJECT")} className="rounded-lg border border-rose-400/40 px-3 py-1 text-rose-200">Reject</button></span></div>)}</div></section>
       ) : null}
       {pendingStock.some((entry) => entry.status === "REJECTED" && entry.note?.includes("Staff dispute:")) ? (
         <section className="mt-5 rounded-2xl border border-rose-400/25 bg-rose-950/10 p-4">
