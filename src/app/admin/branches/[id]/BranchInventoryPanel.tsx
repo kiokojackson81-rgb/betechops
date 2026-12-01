@@ -8,8 +8,8 @@ type Movement = { id: string; quantityDelta: number; type: string; reference: st
 
 export default function BranchInventoryPanel({ branchId, initialRows, products, movements }: { branchId: string; initialRows: Row[]; products: Product[]; movements: Movement[] }) {
   const [rows, setRows] = useState(initialRows);
-  const [productId, setProductId] = useState(products[0]?.id ?? "");
-  const [productQuery, setProductQuery] = useState(products[0] ? `${products[0].name} (${products[0].sku})` : "");
+  const [productId, setProductId] = useState("");
+  const [productQuery, setProductQuery] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [type, setType] = useState<"RECEIVE" | "ADJUSTMENT" | "TRANSFER_IN" | "TRANSFER_OUT" | "SET">("RECEIVE");
   const [note, setNote] = useState("");
@@ -17,7 +17,7 @@ export default function BranchInventoryPanel({ branchId, initialRows, products, 
   const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState(false);
   const [manualName, setManualName] = useState(""); const [manualSku, setManualSku] = useState("");
-  const [buyingPrice, setBuyingPrice] = useState(String(products[0]?.lastBuyingPrice ?? 0)); const [sellingPrice, setSellingPrice] = useState(String(products[0]?.sellingPrice ?? 0));
+  const [buyingPrice, setBuyingPrice] = useState(""); const [sellingPrice, setSellingPrice] = useState("");
   const selectedInventory = rows.find((row) => row.product.id === productId);
 
   async function setBalance(row: Row, nextQuantity: number, remove = false) {
