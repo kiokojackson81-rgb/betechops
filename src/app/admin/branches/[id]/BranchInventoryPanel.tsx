@@ -6,6 +6,7 @@ type Row = {
   id: string;
   quantity: number;
   minStockLevel: number;
+  updatedAt: Date | string;
   product: {
     id: string;
     name: string;
@@ -36,6 +37,7 @@ type PendingStock = {
   quantity: number;
   note: string | null;
   createdAt: Date;
+  updatedAt: Date | string;
   status?: string;
   product: { id: string; name: string; sku: string };
 };
@@ -330,11 +332,9 @@ export default function BranchInventoryPanel({
       if (product && data.inventory) {
         setRows((current) => {
           const next = current.filter((row) => row.product.id !== product.id);
-          return [...next, { ...data.inventory, product }].sort(
-            (a, b) =>
-              a.quantity - b.quantity ||
-              a.product.name.localeCompare(b.product.name),
-          );
+          // A stock change is the latest activity, so retain it at the top
+          // without waiting for the next full page load.
+          return [{ ...data.inventory, product }, ...next];
         });
       }
       setMessage(

@@ -53,7 +53,8 @@ export default async function BranchWorkspacePage({
           },
         },
       },
-      orderBy: [{ quantity: "asc" }, { product: { name: "asc" } }],
+      // Keep the items worked on most recently at the top of the admin stock list.
+      orderBy: [{ updatedAt: "desc" }, { product: { name: "asc" } }],
     }),
     prisma.product.findMany({
       where: { category: "pos", isActive: true },
@@ -78,7 +79,7 @@ export default async function BranchWorkspacePage({
         shopId: branch.id,
         status: { in: ["PENDING", "APPROVED", "REJECTED"] },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: { updatedAt: "desc" },
       take: 100,
     }),
     prisma.branchStockTake.findMany({
@@ -100,6 +101,7 @@ export default async function BranchWorkspacePage({
     note: request.note,
     status: request.status,
     createdAt: request.createdAt,
+    updatedAt: request.updatedAt,
     product: pendingProducts.find(
       (product) => product.id === request.productId,
     ) ?? { id: request.productId, name: "Stock item", sku: "" },
