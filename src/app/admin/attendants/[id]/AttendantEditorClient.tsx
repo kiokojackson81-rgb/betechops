@@ -84,6 +84,7 @@ export default function AttendantEditorClient({ attendant }: { attendant: Attend
   const router = useRouter();
   const [state, setState] = useState({
     name: attendant.name ?? "",
+    email: attendant.email ?? "",
     category: attendant.attendantCategory ?? "",
     isActive: attendant.isActive,
     password: "",
@@ -230,6 +231,7 @@ export default function AttendantEditorClient({ attendant }: { attendant: Attend
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name: state.name.trim() || undefined,
+          email: state.email.trim().toLowerCase() || null,
           attendantCategory: state.category || undefined,
           isActive: state.isActive,
           phone: state.phone.trim() || null,
@@ -315,7 +317,19 @@ export default function AttendantEditorClient({ attendant }: { attendant: Attend
           className="mt-1 w-full rounded-lg border border-slate-700 bg-black/40 px-3 py-2 text-sm"
         />
       </label>
-      <div className="mb-4">Email: <strong>{attendant.email || "-"}</strong></div>
+      <label className="mb-4 block">
+        <span className="text-sm text-slate-300">Email</span>
+        <input
+          type="email"
+          required
+          value={state.email}
+          onChange={(e) => setState((s) => ({ ...s, email: e.target.value }))}
+          className="mt-1 w-full rounded-lg border border-slate-700 bg-black/40 px-3 py-2 text-sm"
+        />
+        <span className="mt-1 block text-xs text-slate-400">
+          Changing this keeps the same employee account, assignments, receipts, and payroll records.
+        </span>
+      </label>
       <div className="mb-4">Category: <strong>{attendant.categoryLabel ?? (attendant.attendantCategory ?? "Unassigned")}</strong></div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">

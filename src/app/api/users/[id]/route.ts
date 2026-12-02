@@ -19,6 +19,7 @@ export async function PATCH(request: Request) {
     role?: Role;
     isActive?: boolean;
     name?: string;
+    email?: string | null;
     phone?: string | null;
     bankName?: string | null;
     bankAccountNumber?: string | null;
@@ -37,6 +38,7 @@ export async function PATCH(request: Request) {
     typeof body.isActive === "boolean" ||
     Boolean(body.role) ||
     Boolean(body.name) ||
+    typeof body.email !== "undefined" ||
     typeof body.phone !== "undefined" ||
     Boolean(body.attendantCategory) ||
     typeof body.bankName !== "undefined" ||
@@ -58,6 +60,14 @@ export async function PATCH(request: Request) {
     ((auth.session?.user as { id?: string | null } | undefined)?.id ?? null);
   const actorEmail =
     ((auth.session?.user as { email?: string | null } | undefined)?.email ?? null);
+  const normalizedEmail =
+    typeof body.email === "string" ? body.email.trim().toLowerCase() : body.email;
+  if (
+    typeof normalizedEmail === "string" &&
+    (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))
+  ) {
+    return NextResponse.json({ error: "invalid_email" }, { status: 400 });
+  }
 
   const attendantCategoryUpdate = body.attendantCategory
     ? (categoryValues.has(body.attendantCategory.toUpperCase() as AttendantCategory)
@@ -77,6 +87,7 @@ export async function PATCH(request: Request) {
       isActive: typeof body.isActive === "boolean",
       role: body.role ?? null,
       name: typeof body.name === "string",
+      email: typeof normalizedEmail !== "undefined",
       phone: typeof body.phone !== "undefined",
       attendantCategory: attendantCategoryUpdate ?? null,
       bankName: typeof body.bankName !== "undefined",
@@ -140,6 +151,9 @@ export async function PATCH(request: Request) {
       if (body.name) {
         data.name = body.name;
         safeUserUpdate.name = body.name;
+      }
+      if (typeof normalizedEmail !== "undefined") {
+        safeUserUpdate.email = normalizedEmail;
       }
       if (typeof body.phone !== "undefined") {
         safeUserUpdate.phone = body.phone;
@@ -226,6 +240,9 @@ export async function PATCH(request: Request) {
     }
     if (err instanceof Error && err.message === "not_attendant") {
       return NextResponse.json({ error: "not_attendant" }, { status: 400 });
+    }
+    if ((err as { code?: string } | null)?.code === "P2002") {
+      return NextResponse.json({ error: "email_in_use" }, { status: 409 });
     }
     console.error("[attendant.update.failed]", {
       actorUserId,
