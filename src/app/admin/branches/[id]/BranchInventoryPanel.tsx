@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 type Row = {
   id: string;
@@ -80,9 +80,30 @@ export default function BranchInventoryPanel({
   const [manualSku, setManualSku] = useState("");
   const [buyingPrice, setBuyingPrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
+  const stockFormRef = useRef<HTMLFormElement>(null);
   const selectedInventory = rows.find((row) => row.product.id === productId);
+  const normaliseProduct = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const loadProductForStock = (product: Product) => {
+    setManual(false);
+    setProductId(product.id);
+    setProductQuery(`${product.name} (${product.sku})`);
+    setType("RECEIVE");
+    setQuantity("1");
+    setBuyingPrice(
+      product.lastBuyingPrice == null ? "" : String(product.lastBuyingPrice),
+    );
+    setSellingPrice(String(product.sellingPrice));
+    const existing = rows.find((row) => row.product.id === product.id);
+    setMessage(
+      existing
+        ? `${product.name} is already in this branch (${existing.quantity} pieces). Add the delivery quantity below; it will be sent to staff for acceptance.`
+        : `${product.name} is ready for a new branch stock entry.`,
+    );
+    window.setTimeout(() => stockFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+  };
   const selectCatalogueProduct = (value: string) => {
-    const normalized = value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const normalized = normaliseProduct(value);
     if (!normalized) {
       setProductId("");
       return;
@@ -102,10 +123,14 @@ export default function BranchInventoryPanel({
       return;
     }
     setProductId(match.id);
-    setBuyingPrice(
-      match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice),
-    );
+    setBuyingPrice(match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice));
     setSellingPrice(String(match.sellingPrice));
+    const existing = rows.find((row) => row.product.id === match.id);
+    if (existing) {
+      setMessage(
+        `${match.name} is already in this branch (${existing.quantity} pieces). Add the new delivery quantity; it will not create a duplicate.`,
+      );
+    }
   };
 
   async function setBalance(row: Row, nextQuantity: number, remove = false) {
@@ -196,6 +221,16 @@ export default function BranchInventoryPanel({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (manual) {
+      const normalizedManualName = normaliseProduct(manualName);
+      const existingProduct = products.find(
+        (item) => normaliseProduct(item.name) === normalizedManualName,
+      );
+      if (existingProduct) {
+        loadProductForStock(existingProduct);
+        return;
+      }
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -275,7 +310,7 @@ export default function BranchInventoryPanel({
           {rows.length} stocked products
         </span>
       </div>
-      <form onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
+      <form ref={stockFormRef} onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
         {!manual ? (
           <div className="md:col-span-2">
             <input
@@ -363,9 +398,13 @@ export default function BranchInventoryPanel({
         >
           {saving
             ? "Saving…"
-            : selectedInventory
-              ? "Update stock"
-              : "Record stock"}
+            : type === "RECEIVE"
+              ? selectedInventory
+                ? "Send added stock for acceptance"
+                : "Send stock for acceptance"
+              : selectedInventory
+                ? "Update stock"
+                : "Record stock"}
         </button>
         <input
           value={note}
@@ -426,11 +465,11 @@ export default function BranchInventoryPanel({
       {pendingStock.some((entry) => entry.status === "APPROVED") ? (
         <section className="mt-5 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 p-4">
           <h3 className="font-semibold text-cyan-100">
-            Products waiting acceptance
+            Expected deliveries — waiting acceptance
           </h3>
           <p className="mt-1 text-sm text-slate-400">
-            These deliveries are not included in available stock or stock value
-            until assigned staff confirm physical receipt.
+            These expected items are not included in available stock or stock
+            value until assigned staff confirm physical receipt.
           </p>
           <div className="mt-3 space-y-2">
             {pendingStock
@@ -666,6 +705,14 @@ export default function BranchInventoryPanel({
                         className="rounded-lg border border-rose-400/40 px-2 py-1 text-xs text-rose-200"
                       >
                         Remove
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => loadProductForStock(row.product)}
+                        className="rounded-lg border border-cyan-400/40 px-2 py-1 text-xs text-cyan-100"
+                      >
+                        Add stock
                       </button>
                     </div>
                   </td>
