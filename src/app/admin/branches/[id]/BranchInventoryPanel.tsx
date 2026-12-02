@@ -80,6 +80,7 @@ export default function BranchInventoryPanel({
   const [manualSku, setManualSku] = useState("");
   const [buyingPrice, setBuyingPrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
+  const [editingCataloguePrices, setEditingCataloguePrices] = useState(false);
   const [pendingQuantityEdits, setPendingQuantityEdits] = useState<Record<string, string>>(() =>
     Object.fromEntries(pendingStock.map((entry) => [entry.id, String(entry.quantity)])),
   );
@@ -97,6 +98,7 @@ export default function BranchInventoryPanel({
       product.lastBuyingPrice == null ? "" : String(product.lastBuyingPrice),
     );
     setSellingPrice(String(product.sellingPrice));
+    setEditingCataloguePrices(false);
     const existing = rows.find((row) => row.product.id === product.id);
     setMessage(
       existing
@@ -128,6 +130,7 @@ export default function BranchInventoryPanel({
     setProductId(match.id);
     setBuyingPrice(match.lastBuyingPrice == null ? "" : String(match.lastBuyingPrice));
     setSellingPrice(String(match.sellingPrice));
+    setEditingCataloguePrices(false);
     const existing = rows.find((row) => row.product.id === match.id);
     if (existing) {
       setMessage(
@@ -282,8 +285,14 @@ export default function BranchInventoryPanel({
                 }
               : undefined,
             buyingPrice:
-              !manual && selected?.lastBuyingPrice == null && buyingPrice !== ""
+              !manual &&
+              (editingCataloguePrices || selected?.lastBuyingPrice == null) &&
+              buyingPrice !== ""
                 ? Number(buyingPrice)
+                : undefined,
+            sellingPrice:
+              !manual && editingCataloguePrices && sellingPrice !== ""
+                ? Number(sellingPrice)
                 : undefined,
             quantity: Math.max(1, Number(quantity)),
             type: type === "SET" ? "ADJUSTMENT" : type,
@@ -442,9 +451,8 @@ export default function BranchInventoryPanel({
           placeholder="Delivery note / reason (optional)"
           className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm md:col-span-5"
         />
-        {manual ||
-        products.find((item) => item.id === productId)?.lastBuyingPrice ==
-          null ? (
+        {manual || editingCataloguePrices ||
+        products.find((item) => item.id === productId)?.lastBuyingPrice == null ? (
           <input
             type="number"
             min="0"
@@ -454,15 +462,26 @@ export default function BranchInventoryPanel({
             className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
           />
         ) : (
-          <p className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">
-            Buying price from catalogue: KES{" "}
-            {Number(
-              products.find((item) => item.id === productId)?.lastBuyingPrice ??
-                0,
-            ).toLocaleString()}
-          </p>
+          <div className="flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">
+            <span>
+              Buying price from catalogue: KES{" "}
+              {Number(
+                products.find((item) => item.id === productId)?.lastBuyingPrice ??
+                  0,
+              ).toLocaleString()}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditingCataloguePrices(true)}
+              aria-label="Edit buying and selling prices"
+              title="Edit prices for this stock entry"
+              className="ml-auto rounded-md border border-cyan-400/40 px-2 py-0.5 text-xs font-semibold text-cyan-100"
+            >
+              ✎ Edit
+            </button>
+          </div>
         )}
-        {manual ? (
+        {manual || editingCataloguePrices ? (
           <input
             type="number"
             min="0"
@@ -472,13 +491,38 @@ export default function BranchInventoryPanel({
             className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
           />
         ) : (
-          <p className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">
-            Selling price from catalogue: KES{" "}
-            {Number(
-              products.find((item) => item.id === productId)?.sellingPrice ?? 0,
-            ).toLocaleString()}
-          </p>
+          <div className="flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-400">
+            <span>
+              Selling price from catalogue: KES{" "}
+              {Number(
+                products.find((item) => item.id === productId)?.sellingPrice ?? 0,
+              ).toLocaleString()}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEditingCataloguePrices(true)}
+              aria-label="Edit buying and selling prices"
+              title="Edit prices for this stock entry"
+              className="ml-auto rounded-md border border-cyan-400/40 px-2 py-0.5 text-xs font-semibold text-cyan-100"
+            >
+              ✎ Edit
+            </button>
+          </div>
         )}
+        {!manual && editingCataloguePrices ? (
+          <button
+            type="button"
+            onClick={() => {
+              const product = products.find((item) => item.id === productId);
+              setBuyingPrice(product?.lastBuyingPrice == null ? "" : String(product.lastBuyingPrice));
+              setSellingPrice(product ? String(product.sellingPrice) : "");
+              setEditingCataloguePrices(false);
+            }}
+            className="text-left text-sm font-semibold text-slate-300"
+          >
+            Cancel price edit
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => setManual(!manual)}
