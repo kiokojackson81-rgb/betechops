@@ -235,6 +235,10 @@ export default function StockManagementClient({
   const downloadStockList = () => {
     window.location.assign(`/api/branches/${branch.id}/inventory/pdf${suffix}`);
   };
+  const printStockList = () => {
+    const query = suffix ? `${suffix}&print=1` : "?print=1";
+    window.open(`/api/branches/${branch.id}/inventory/pdf${query}`, "_blank", "noopener,noreferrer");
+  };
   async function submitDeductionRequest() {
     const quantity = Number(deductionQuantity);
     if (!deductionProductId || !Number.isInteger(quantity) || quantity < 1 || deductionExplanation.trim().length < 8 || !deductionPhoto) {
@@ -591,14 +595,24 @@ export default function StockManagementClient({
               adjustments, and incidents.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={downloadStockList}
-            disabled={!inventory.length}
-            className="rounded-xl border border-cyan-400/45 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Download PDF list
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={downloadStockList}
+              disabled={!inventory.length}
+              className="rounded-xl border border-cyan-400/45 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Download A5 PDF
+            </button>
+            <button
+              type="button"
+              onClick={printStockList}
+              disabled={!inventory.length}
+              className="rounded-xl bg-cyan-300 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Print A5
+            </button>
+          </div>
         </div>
         <div className="mt-4 space-y-2">
           {inventory.map((row) => {

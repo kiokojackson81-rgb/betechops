@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]);
   if (!auth.ok) return auth.res;
   const { id: shopId } = await params;
@@ -27,33 +27,35 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  let page = pdf.addPage([595, 842]);
-  let y = 790;
+  // ISO A5 in PDF points (148 × 210 mm), suited to compact stock handover sheets.
+  const A5: [number, number] = [419.53, 595.28];
+  let page = pdf.addPage(A5);
+  let y = 550;
   const addHeader = () => {
-    page.drawText(`${shop.name} — Stock list`, { x: 42, y, size: 16, font: bold, color: rgb(0.05, 0.18, 0.25) });
-    y -= 28;
-    page.drawText("Product name", { x: 42, y, size: 10, font: bold });
-    page.drawText("Quantity", { x: 390, y, size: 10, font: bold });
-    page.drawText("Recommended price (KES)", { x: 450, y, size: 10, font: bold });
+    page.drawText(`${shop.name} — Stock list`, { x: 28, y, size: 13, font: bold, color: rgb(0.05, 0.18, 0.25) });
+    y -= 24;
+    page.drawText("Product name", { x: 28, y, size: 8, font: bold });
+    page.drawText("Qty", { x: 265, y, size: 8, font: bold });
+    page.drawText("Recommended price (KES)", { x: 300, y, size: 8, font: bold });
     y -= 14;
   };
   addHeader();
   for (const row of inventory) {
-    if (y < 55) {
-      page = pdf.addPage([595, 842]);
-      y = 790;
+    if (y < 40) {
+      page = pdf.addPage(A5);
+      y = 550;
       addHeader();
     }
-    page.drawText(row.product.name.slice(0, 54), { x: 42, y, size: 9, font });
-    page.drawText(String(row.quantity), { x: 400, y, size: 9, font });
-    page.drawText(Number(row.product.sellingPrice ?? 0).toLocaleString("en-KE"), { x: 460, y, size: 9, font });
-    y -= 18;
+    page.drawText(row.product.name.slice(0, 42), { x: 28, y, size: 8, font });
+    page.drawText(String(row.quantity), { x: 268, y, size: 8, font });
+    page.drawText(Number(row.product.sellingPrice ?? 0).toLocaleString("en-KE"), { x: 305, y, size: 8, font });
+    y -= 15;
   }
   const bytes = await pdf.save();
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
       "content-type": "application/pdf",
-      "content-disposition": `attachment; filename="${shop.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-stock-list.pdf"`,
+      "content-disposition": `${new URL(req.url).searchParams.get("print") === "1" ? "inline" : "attachment"}; filename="${shop.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-stock-list-a5.pdf"`,
       "cache-control": "private, no-store",
     },
   });
