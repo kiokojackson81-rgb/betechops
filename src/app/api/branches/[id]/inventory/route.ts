@@ -63,11 +63,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // confirms physical receipt. This prevents unverified deliveries from
     // inflating the balance.
     if (isPrivileged && parsed.data.type === "RECEIVE" && parsed.data.setQuantity === undefined) {
-      const receiver = await prisma.userShop.findFirst({ where: { shopId: id, roleAtShop: "ATTENDANT" }, select: { userId: true } });
-      if (receiver) {
-        const request = await prisma.branchStockRequest.create({ data: { shopId: id, productId: product.id, quantity: parsed.data.quantity, status: "APPROVED", requestedById: receiver.userId, approvedById: actorId, approvedAt: new Date(), note: parsed.data.note || "Admin stock entry awaiting staff confirmation" } });
-        return NextResponse.json({ ok: true, pendingConfirmation: true, request });
+      const receiver = await prisma.userShop.findFirst({
+        where: { shopId: id, roleAtShop: "ATTENDANT", user: { isActive: true } },
+        select: { userId: true },
+      });
+      if (!receiver) {
+        return NextResponse.json(
+          { error: "Assign an active branch attendant before sending stock for acceptance." },
+          { status: 400 },
+        );
       }
+      const request = await prisma.branchStockRequest.create({ data: { shopId: id, productId: product.id, quantity: parsed.data.quantity, status: "APPROVED", requestedById: receiver.userId, approvedById: actorId, approvedAt: new Date(), note: parsed.data.note || "Admin stock entry awaiting staff confirmation" } });
+      return NextResponse.json({ ok: true, pendingConfirmation: true, request });
     }
     const inventory = await prisma.$transaction(async (tx) => {
       if (parsed.data.type === "SALE") {

@@ -339,7 +339,7 @@ export default function BranchInventoryPanel({
       }
       setMessage(
         data.pendingConfirmation
-          ? "Stock entry sent to assigned staff for confirmation before it is added to the balance."
+          ? "Stock delivery sent to the Mombasa attendant for acceptance. It will not be added to available stock until confirmed."
           : "Stock movement saved.",
       );
       setProductId("");
