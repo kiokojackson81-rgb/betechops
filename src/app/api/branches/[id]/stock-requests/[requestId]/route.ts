@@ -11,6 +11,32 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const actorId = identity.resolvedUserId || await getActorId(); const request = await prisma.branchStockRequest.findFirst({ where: { id: requestId, shopId } });
   if (!request || !actorId) return NextResponse.json({ error: "Stock request not found" }, { status: 404 });
   const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
+  if (action === "DELETE_PENDING") {
+    if (auth.role !== "ADMIN") return NextResponse.json({ error: "Only admin can delete a pending delivery" }, { status: 403 });
+    if (request.status !== "PENDING" && request.status !== "APPROVED") {
+      return NextResponse.json({ error: "Only deliveries awaiting approval or acceptance can be deleted" }, { status: 400 });
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.branchStockRequest.delete({ where: { id: request.id } });
+      await tx.actionLog.create({
+        data: {
+          actorId,
+          entity: "BranchStockRequest",
+          entityId: request.id,
+          action: "PENDING_DELIVERY_DELETED",
+          before: {
+            shopId,
+            productId: request.productId,
+            quantity: request.quantity,
+            status: request.status,
+            note: request.note,
+          },
+          after: { deleted: true },
+        },
+      });
+    });
+    return NextResponse.json({ ok: true, deleted: true });
+  }
   if (action === "UPDATE_QUANTITY") {
     if (!privileged) return NextResponse.json({ error: "Only admin can change a pending delivery quantity" }, { status: 403 });
     if (request.status !== "PENDING" && request.status !== "APPROVED") {

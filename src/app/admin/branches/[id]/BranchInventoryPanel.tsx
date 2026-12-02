@@ -235,6 +235,29 @@ export default function BranchInventoryPanel({
       setSaving(false);
     }
   }
+  async function deletePendingDelivery(entry: PendingStock) {
+    if (!window.confirm(`Delete the pending delivery for ${entry.product.name} (${entry.quantity} pieces)? It has not affected available stock.`)) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/branches/${encodeURIComponent(branchId)}/stock-requests/${encodeURIComponent(entry.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "DELETE_PENDING" }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not delete pending delivery");
+      setMessage("Pending delivery deleted. Available stock was not changed.");
+      window.setTimeout(() => window.location.reload(), 250);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not delete pending delivery");
+    } finally {
+      setSaving(false);
+    }
+  }
   async function reviewStockTake(id: string, action: "APPROVE" | "REJECT") {
     setSaving(true);
     const res = await fetch(
@@ -592,6 +615,14 @@ export default function BranchInventoryPanel({
                       className="rounded-lg border border-cyan-400/40 px-2 py-1 text-xs font-semibold text-cyan-100 disabled:opacity-40"
                     >
                       Save quantity
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void deletePendingDelivery(entry)}
+                      className="rounded-lg border border-rose-400/40 px-2 py-1 text-xs font-semibold text-rose-200 disabled:opacity-40"
+                    >
+                      Delete delivery
                     </button>
                     <span className="text-sm font-semibold text-amber-200">Waiting for acceptance</span>
                   </div>
