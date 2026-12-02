@@ -25,6 +25,13 @@ export function receiptIsFullyPaid(receipt: any): boolean {
 
 export function receiptFinancialExclusion(receipt: any): string | null {
   if (isReceiptCancelledForSales(receipt)) return "Cancelled";
+  // A phone/call order, delivery booking, or other work-in-progress can have
+  // a receipt draft attached, but it is not a sale until the order has been
+  // completed. This keeps operational orders out of employee sales and
+  // commission totals.
+  if (String(receipt?.order?.status ?? "").toUpperCase() !== "COMPLETED") {
+    return "Order not completed";
+  }
   const flow = readReceiptProjectFlow(receipt?.data?.projectFlow);
   // Projects completed before the balance-verification rule was introduced
   // were already confirmed as paid when they entered COMPLETED_POSTED. Keep

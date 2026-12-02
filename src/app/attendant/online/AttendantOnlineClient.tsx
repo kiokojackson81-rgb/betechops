@@ -19,7 +19,6 @@ import SupervisorTodoCenter from "./SupervisorTodoCenter";
 import { buildEarningsCardBreakdown } from "@/lib/earningsCardBreakdown";
 import {
   BadgeDollarSign,
-  FileText,
   Receipt,
   ShoppingBag,
   Store,
@@ -991,15 +990,15 @@ export default function AttendantOnlineClient({ mode = "online" }: { mode?: "onl
     {
       label: "Direct POS sales",
       value: formatKES(quickStatsPayload.directSales),
-      hint: `${quickStatsPayload.receiptsCount.toLocaleString("en-KE")} linked receipts`,
+      hint: `${quickStatsPayload.receiptsCount.toLocaleString("en-KE")} completed receipts`,
       href: receiptsHistoryHref,
       icon: ShoppingBag,
       tone: "text-emerald-200",
     },
     {
-      label: "POS receipts",
+      label: "Completed receipts",
       value: quickStatsPayload.receiptsCount.toLocaleString("en-KE"),
-      hint: "Receipts in the selected period",
+      hint: "Paid and completed sales only",
       href: receiptsHistoryHref,
       icon: Receipt,
       tone: "text-sky-200",
@@ -1020,16 +1019,6 @@ export default function AttendantOnlineClient({ mode = "online" }: { mode?: "onl
       icon: BadgeDollarSign,
       tone: "text-amber-200",
     },
-    ...(!isGeneralOpsView
-      ? [{
-          label: "Next marketplace tier",
-          value: quickStatsPayload.tierMessage,
-          hint: "Discretionary marketplace ladder",
-          href: "#tier-progress",
-          icon: FileText,
-          tone: "text-violet-200",
-        }]
-      : []),
   ];
   const earningsSummaryForCard = payrollSummary;
 
@@ -1118,27 +1107,28 @@ export default function AttendantOnlineClient({ mode = "online" }: { mode?: "onl
           <SupervisorTodoCenter impersonateId={impersonateId ?? ""} />
         ) : null}
 
-        <section>
-          <div className="mb-3 flex items-center justify-between gap-3">
+        <section className="rounded-[22px] border border-white/10 bg-slate-900/80 p-4 shadow-xl shadow-black/30 sm:rounded-[28px] sm:p-6">
+          <div className="mb-5 flex items-start justify-between gap-3">
             <div>
-              <div className="text-lg font-semibold text-white">Performance snapshot</div>
-              <div className="text-sm text-slate-400">Live values for {quickStatsPeriodLabel}.</div>
+              <div className="text-xs uppercase tracking-[0.22em] text-slate-400">Quick stats</div>
+              <div className="mt-1 text-sm text-slate-400">{quickStatsPeriodLabel}</div>
+              <div className="mt-1 text-xs text-slate-500">Only completed and paid sales are counted.</div>
             </div>
             <LockButton locked={statsLocked} onToggle={toggleStatsLock} />
           </div>
-          <div className={`grid grid-cols-2 gap-2 sm:gap-4 ${dashboardKpis.length > 4 ? "xl:grid-cols-6" : "xl:grid-cols-4"}`}>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
             {dashboardKpis.map((item) => {
               const Icon = item.icon;
               return (
-                <Link key={item.label} href={item.href} className="min-w-0 rounded-[18px] border border-white/10 bg-white/5 p-3 transition hover:border-cyan-400/30 hover:bg-white/[0.08] sm:rounded-[24px] sm:p-5">
+                <Link key={item.label} href={item.href} className="min-w-0 rounded-2xl bg-slate-950/70 p-4 transition hover:bg-slate-950 hover:ring-1 hover:ring-cyan-400/30">
                   <div className="flex items-start justify-between gap-3">
-                    <span className="text-sm text-slate-300">{item.label}</span>
+                    <span className="text-[11px] uppercase tracking-[0.16em] text-slate-400">{item.label}</span>
                     <Icon className={`h-5 w-5 shrink-0 ${item.tone}`} />
                   </div>
-                  <div className="mt-3 break-words text-xl font-semibold leading-tight tracking-tight text-white sm:mt-4 sm:text-2xl">
+                  <div className="mt-3 break-words text-2xl font-semibold leading-tight tracking-tight text-emerald-300">
                     {statsLocked ? "•••" : item.value}
                   </div>
-                  <div className="mt-2 text-xs leading-5 text-slate-400">{item.hint}</div>
+                  <div className="mt-2 text-xs leading-5 text-slate-500">{item.hint}</div>
                 </Link>
               );
             })}
@@ -1347,11 +1337,11 @@ function PayrollEarningsCard({
   const isGeneralOps = summary?.attendantCategory === "GENERAL_OPS";
   const { locked, toggle } = useCardLock("onlineops:earnings");
   return (
-    <Card className="space-y-4 border-slate-800 bg-slate-900/80 shadow-xl shadow-black/40">
-        <div className="flex items-start justify-between gap-3">
+    <Card className="space-y-4 border-slate-700 bg-slate-900/80 p-5 shadow-xl shadow-black/40">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-slate-100">Earnings this period</h2>
-          <p className="text-xs text-slate-400">{periodLabel}</p>
+          <div className="text-xs uppercase tracking-[0.22em] text-slate-400">Earnings summary</div>
+          <p className="mt-1 text-sm text-slate-300">{periodLabel}</p>
         </div>
         {/** Use shared card lock so unlocking persists and auto-lock works */}
         <div>
@@ -1359,35 +1349,36 @@ function PayrollEarningsCard({
         </div>
       </div>
 
-      {/** mask values when locked */}
-      <div className="flex items-center justify-between text-xs uppercase tracking-wide text-slate-400">
-        <span>NET PAY</span>
-        <span className="text-emerald-300 font-semibold">{locked ? "•••" : formatKES(breakdown.netPay)}</span>
+      <div className="rounded-3xl border border-emerald-400/35 bg-slate-950/70 p-5">
+        <div className="text-xs uppercase tracking-[0.2em] text-slate-400">Net pay</div>
+        <div className="mt-3 text-3xl font-semibold tracking-tight text-emerald-300">
+          {locked ? "•••" : formatKES(breakdown.netPay)}
+        </div>
       </div>
 
       <div className="space-y-2">
         <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-200/70">Earnings</div>
         {earningLines.map((row) => (
-          <div key={row.label} className="flex items-center justify-between rounded-2xl bg-slate-950/60 px-3 py-3 text-sm text-slate-300">
-            <span className="text-[11px] uppercase tracking-wide text-slate-400">{row.label}</span>
-            <span className="text-base font-semibold text-emerald-300">
+          <div key={row.label} className="flex items-center justify-between rounded-2xl bg-slate-950/70 px-4 py-3 text-sm text-slate-300">
+            <span>{row.label}</span>
+            <span className="font-semibold text-slate-100">
               {locked ? "•••" : formatKES(Math.abs(row.amount))}
             </span>
           </div>
         ))}
         {earningLines.length === 0 && (
-          <div className="flex items-center justify-between rounded-2xl bg-slate-950/60 px-3 py-3 text-sm text-slate-300">
-            <span className="text-[11px] uppercase tracking-wide text-slate-400">{loading ? "Loading" : "Approved earnings"}</span>
-            <span className="text-base font-semibold text-emerald-300">{locked ? "•••" : formatKES(0)}</span>
+          <div className="flex items-center justify-between rounded-2xl bg-slate-950/70 px-4 py-3 text-sm text-slate-300">
+            <span>{loading ? "Loading" : "Approved earnings"}</span>
+            <span className="font-semibold text-slate-100">{locked ? "•••" : formatKES(0)}</span>
           </div>
         )}
       </div>
       <div id="commissions" className="scroll-mt-36 space-y-2 sm:scroll-mt-6">
         <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-200/70">Commissions</div>
         {commissionLines.map((row) => (
-          <div key={row.label} className="flex items-center justify-between rounded-2xl bg-amber-950/20 px-3 py-3 text-sm text-slate-300">
-            <span className="text-[11px] uppercase tracking-wide text-slate-400">{row.label}</span>
-            <span className="text-base font-semibold text-amber-200">
+          <div key={row.label} className="flex items-center justify-between rounded-2xl bg-slate-950/70 px-4 py-3 text-sm text-slate-300">
+            <span>{row.label}</span>
+            <span className="font-semibold text-slate-100">
               {locked ? "•••" : formatKES(Math.abs(row.amount))}
             </span>
           </div>
