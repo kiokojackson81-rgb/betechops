@@ -30,7 +30,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "")).filter((value): value is string => Boolean(value));
   const receipts = await prisma.receipt.findMany({
     where: {
-      order: { shopId, ...(gate.privileged ? {} : { OR: [{ attendantId: gate.actorId }] }) },
+      order: { shopId, status: { not: "CANCELED" }, ...(gate.privileged ? {} : { OR: [{ attendantId: gate.actorId }] }) },
       ...(gate.privileged ? {} : { issuedById: gate.actorId }),
       id: { notIn: allocatedIds },
     },
@@ -48,7 +48,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const gate = await access(req, shopId); if (!gate.ok) return gate.res;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  const receipt = await prisma.receipt.findFirst({ where: { id: parsed.data.receiptId, order: { shopId, ...(gate.privileged ? {} : { attendantId: gate.actorId }) }, ...(gate.privileged ? {} : { issuedById: gate.actorId }) }, select: { id: true, receiptNumber: true, order: { select: { orderNumber: true } } } });
+  const receipt = await prisma.receipt.findFirst({ where: { id: parsed.data.receiptId, order: { shopId, status: { not: "CANCELED" }, ...(gate.privileged ? {} : { attendantId: gate.actorId }) }, ...(gate.privileged ? {} : { issuedById: gate.actorId }) }, select: { id: true, receiptNumber: true, order: { select: { orderNumber: true } } } });
   if (!receipt) return NextResponse.json({ error: "This receipt is not available for your branch account" }, { status: 404 });
   const grouped = Object.values(parsed.data.items.reduce<Record<string, { productId: string; quantity: number }>>((all, item) => { all[item.productId] = { productId: item.productId, quantity: (all[item.productId]?.quantity ?? 0) + item.quantity }; return all; }, {}));
   try {

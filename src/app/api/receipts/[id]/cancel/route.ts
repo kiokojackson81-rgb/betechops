@@ -12,6 +12,7 @@ import { getTradingPeriodFor } from "@/lib/tradingPeriod";
 import { syncPosReceiptToCustomerAccount } from "@/lib/posCustomerAccountSync";
 import { buildReceiptProjectFlow, readReceiptProjectFlow } from "@/lib/receiptProjects";
 import { publishSummaryUpdate } from "@/lib/receiptSseBroker";
+import { recordBranchStockMovement } from "@/lib/branchInventory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -177,6 +178,35 @@ export async function POST(request: NextRequest, context: ParamsContext) {
         } as Prisma.InputJsonValue,
       },
     });
+    // Kit components are deducted with a stable receipt reference. A cancelled
+    // receipt must reverse those deductions so the physical branch balance is
+    // accurate again. The cancellation-specific reference also makes this
+    // audit trail explicit and prevents a duplicate reversal.
+    const kitAllocations = await tx.branchStockMovement.findMany({
+      where: {
+        reference: `KIT-RECEIPT:${receipt.id}`,
+        type: "SALE",
+        quantityDelta: { lt: 0 },
+      },
+      select: { id: true, shopId: true, productId: true, quantityDelta: true },
+    });
+    for (const allocation of kitAllocations) {
+      const reversalReference = `KIT-RECEIPT-CANCEL:${receipt.id}:${allocation.id}`;
+      const alreadyReturned = await tx.branchStockMovement.findFirst({
+        where: { shopId: allocation.shopId, reference: reversalReference },
+        select: { id: true },
+      });
+      if (alreadyReturned) continue;
+      await recordBranchStockMovement(tx, {
+        shopId: allocation.shopId,
+        productId: allocation.productId,
+        quantityDelta: Math.abs(allocation.quantityDelta),
+        type: "ADJUSTMENT",
+        actorId,
+        reference: reversalReference,
+        note: `Stock returned after cancelled receipt ${receipt.receiptNumber ?? receipt.order!.orderNumber}`,
+      });
+    }
     await tx.actionLog.create({
       data: {
         actorId,

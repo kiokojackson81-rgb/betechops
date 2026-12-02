@@ -9,6 +9,7 @@ type Product = {
   available?: number;
 };
 type Line = { productId: string; quantity: string };
+type StockSection = "deduct" | "weekly" | "available" | "restock";
 type Movement = {
   id: string;
   productId: string;
@@ -62,6 +63,7 @@ export default function StockManagementClient({
   ]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [activeSection, setActiveSection] = useState<StockSection>("deduct");
   const [disputeId, setDisputeId] = useState("");
   const [disputeReason, setDisputeReason] = useState("SHORT_DELIVERY");
   const [disputeQuantity, setDisputeQuantity] = useState("");
@@ -240,13 +242,40 @@ export default function StockManagementClient({
         </p>
         <h1 className="mt-2 text-3xl font-semibold">Stock management</h1>
       </section>
+      <nav
+        aria-label="Stock management sections"
+        className="flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-slate-900/70 p-3"
+      >
+        {(
+          [
+            ["deduct", "Deduct kit stock"],
+            ["weekly", "Weekly stock take"],
+            ["available", "Available Mombasa stock"],
+            ["restock", "Request restock"],
+          ] as Array<[StockSection, string]>
+        ).map(([section, label]) => (
+          <button
+            key={section}
+            type="button"
+            onClick={() => setActiveSection(section)}
+            aria-pressed={activeSection === section}
+            className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
+              activeSection === section
+                ? "bg-emerald-400 text-slate-950"
+                : "border border-white/15 text-slate-200 hover:bg-white/5"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
       {unexplainedLosses > 0 && (
         <p className="rounded-xl border border-rose-400/40 p-3 text-rose-200">
           Stock control alert: {unexplainedLosses} unexplained negative
           adjustments need review.
         </p>
       )}
-      <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+      {activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">
           Deduct kit stock from a receipt
         </h2>
@@ -310,7 +339,8 @@ export default function StockManagementClient({
             Deduct complete receipt
           </button>
         </div>
-      </section>
+      </section> : null}
+      {activeSection === "available" ? <>
       <section className="rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Products waiting acceptance</h2>
         <p className="mt-1 text-sm text-slate-400">
@@ -424,7 +454,99 @@ export default function StockManagementClient({
           )}
         </div>
       </section>
-      <section className="rounded-3xl border border-violet-400/20 bg-slate-900/70 p-5">
+      {requests.some(
+        (r) => r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
+      ) ? (
+        <section className="rounded-3xl border border-rose-400/25 bg-slate-900/70 p-5">
+          <h2 className="text-xl font-semibold text-rose-100">
+            Disputed stock entries
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            These entries remain recorded for admin review and stock correction.
+          </p>
+          <div className="mt-3 space-y-2">
+            {requests
+              .filter(
+                (r) =>
+                  r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
+              )
+              .map((r) => {
+                const product = pendingProducts.find(
+                  (p) => p.id === r.productId,
+                );
+                return (
+                  <div key={r.id} className="rounded-xl bg-slate-950 p-3">
+                    <strong>{product?.name ?? "Stock item"}</strong> ×{" "}
+                    {r.quantity}
+                    <p className="mt-1 text-sm text-rose-200">
+                      {r.note?.split("Staff dispute:").pop()}
+                    </p>
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+      ) : null}
+      <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">Available Mombasa stock</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Open any product to see only its own receipt sales, supplies,
+          adjustments, and incidents.
+        </p>
+        <div className="mt-4 space-y-2">
+          {inventory.map((row) => {
+            const audit = movements.filter(
+              (m) => m.productId === row.product.id,
+            );
+            return (
+              <details key={row.id} className="rounded-xl bg-slate-950/70 p-3">
+                <summary className="cursor-pointer">
+                  <span className="font-medium">{row.product.name}</span>
+                  <span className="ml-2 text-sm font-normal text-slate-400">
+                    Recommended price: KES{" "}
+                    {Number(row.product.sellingPrice ?? 0).toLocaleString()}
+                  </span>
+                  <strong className="float-right">
+                    {row.quantity} in stock
+                  </strong>
+                </summary>
+                <div className="mt-3 space-y-1 border-t border-white/10 pt-3">
+                  {audit.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 p-2 text-xs"
+                    >
+                      <span>
+                        {new Date(m.createdAt).toLocaleString("en-KE")} ·{" "}
+                        {m.type.replaceAll("_", " ")}
+                        {m.reference ? ` · ${m.reference}` : ""}
+                        {m.note ? ` · ${m.note}` : ""}
+                      </span>
+                      <strong
+                        className={
+                          m.quantityDelta < 0
+                            ? "text-rose-300"
+                            : "text-emerald-300"
+                        }
+                      >
+                        {m.quantityDelta > 0 ? "+" : ""}
+                        {m.quantityDelta}
+                      </strong>
+                    </div>
+                  ))}
+                  {!audit.length && (
+                    <p className="text-sm text-slate-400">
+                      No history for this product yet.
+                    </p>
+                  )}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      </section>
+      </> : null}
+      {activeSection === "weekly" ? <section className="rounded-3xl border border-violet-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Weekly stock take</h2>
         <p className="mt-1 text-sm text-slate-400">
           Count physical stock weekly. Differences are sent to admin for
@@ -501,8 +623,8 @@ export default function StockManagementClient({
         >
           Submit weekly stock take
         </button>
-      </section>
-      <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
+      </section> : null}
+      {activeSection === "restock" ? <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Request restock</h2>
         <p className="mt-1 text-sm text-slate-400">
           Select one or more low-stock products and quantities. Admin approval
@@ -582,101 +704,10 @@ export default function StockManagementClient({
             Submit restock request
           </button>
         </div>
-      </section>
-      {requests.some(
-        (r) => r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
-      ) ? (
-        <section className="rounded-3xl border border-rose-400/25 bg-slate-900/70 p-5">
-          <h2 className="text-xl font-semibold text-rose-100">
-            Disputed stock entries
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            These entries remain recorded for admin review and stock correction.
-          </p>
-          <div className="mt-3 space-y-2">
-            {requests
-              .filter(
-                (r) =>
-                  r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
-              )
-              .map((r) => {
-                const product = pendingProducts.find(
-                  (p) => p.id === r.productId,
-                );
-                return (
-                  <div key={r.id} className="rounded-xl bg-slate-950 p-3">
-                    <strong>{product?.name ?? "Stock item"}</strong> ×{" "}
-                    {r.quantity}
-                    <p className="mt-1 text-sm text-rose-200">
-                      {r.note?.split("Staff dispute:").pop()}
-                    </p>
-                  </div>
-                );
-              })}
-          </div>
-        </section>
-      ) : null}
+      </section> : null}
       {message && (
         <p className="rounded-xl bg-white/5 p-3 text-amber-200">{message}</p>
       )}
-      <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
-        <h2 className="text-xl font-semibold">Available Mombasa stock</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Open any product to see only its own receipt sales, supplies,
-          adjustments, and incidents.
-        </p>
-        <div className="mt-4 space-y-2">
-          {inventory.map((row) => {
-            const audit = movements.filter(
-              (m) => m.productId === row.product.id,
-            );
-            return (
-              <details key={row.id} className="rounded-xl bg-slate-950/70 p-3">
-                <summary className="cursor-pointer">
-                  <span className="font-medium">{row.product.name}</span>
-                  <span className="ml-2 text-sm font-normal text-slate-400">
-                    Recommended price: KES{" "}
-                    {Number(row.product.sellingPrice ?? 0).toLocaleString()}
-                  </span>
-                  <strong className="float-right">
-                    {row.quantity} in stock
-                  </strong>
-                </summary>
-                <div className="mt-3 space-y-1 border-t border-white/10 pt-3">
-                  {audit.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex flex-wrap justify-between gap-2 rounded bg-slate-900 p-2 text-xs"
-                    >
-                      <span>
-                        {new Date(m.createdAt).toLocaleString("en-KE")} ·{" "}
-                        {m.type.replaceAll("_", " ")}
-                        {m.reference ? ` · ${m.reference}` : ""}
-                        {m.note ? ` · ${m.note}` : ""}
-                      </span>
-                      <strong
-                        className={
-                          m.quantityDelta < 0
-                            ? "text-rose-300"
-                            : "text-emerald-300"
-                        }
-                      >
-                        {m.quantityDelta > 0 ? "+" : ""}
-                        {m.quantityDelta}
-                      </strong>
-                    </div>
-                  ))}
-                  {!audit.length && (
-                    <p className="text-sm text-slate-400">
-                      No history for this product yet.
-                    </p>
-                  )}
-                </div>
-              </details>
-            );
-          })}
-        </div>
-      </section>
     </main>
   );
 }
