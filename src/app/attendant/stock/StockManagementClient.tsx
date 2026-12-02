@@ -57,6 +57,9 @@ export default function StockManagementClient({
   const suffix = params.get("impersonateId")
     ? `?impersonateId=${encodeURIComponent(params.get("impersonateId")!)}`
     : "";
+  const outOfStockInventory = inventory.filter((row) => row.quantity <= 0);
+  const initialRestockProductId =
+    outOfStockInventory[0]?.product.id ?? inventory[0]?.product.id ?? "";
   const [receiptId, setReceiptId] = useState(receipts[0]?.id ?? "");
   const [receiptError, setReceiptError] = useState("");
   const [lines, setLines] = useState<Line[]>([
@@ -75,9 +78,10 @@ export default function StockManagementClient({
   const [receivedQuantity, setReceivedQuantity] = useState("");
   const [disputeDetails, setDisputeDetails] = useState("");
   const [restockLines, setRestockLines] = useState<Line[]>([
-    { productId: inventory[0]?.product.id ?? "", quantity: "1" },
+    { productId: initialRestockProductId, quantity: "1" },
   ]);
   const [restockNote, setRestockNote] = useState("");
+  const [restockSearch, setRestockSearch] = useState("");
   const [weeklyCounts, setWeeklyCounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       inventory.map((row) => [row.product.id, String(row.quantity)]),
@@ -206,9 +210,21 @@ export default function StockManagementClient({
     setMessage("Restock request sent to admin for approval.");
     setRestockNote("");
     setRestockLines([
-      { productId: inventory[0]?.product.id ?? "", quantity: "1" },
+      { productId: initialRestockProductId, quantity: "1" },
     ]);
   }
+  const matchingRestockInventory = inventory.filter((row) => {
+    const search = restockSearch.trim().toLowerCase();
+    if (!search) return outOfStockInventory.length > 0 ? row.quantity <= 0 : true;
+    return `${row.product.name} ${row.product.sku}`.toLowerCase().includes(search);
+  });
+  const addRestockItem = (productId: string) => {
+    setRestockLines((lines) =>
+      lines.some((line) => line.productId === productId)
+        ? lines
+        : [...lines, { productId, quantity: "1" }],
+    );
+  };
   async function submitWeeklyCount() {
     const items = inventory.map((row) => ({
       productId: row.product.id,
@@ -670,9 +686,36 @@ export default function StockManagementClient({
       {activeSection === "restock" ? <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Request restock</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Select one or more low-stock products and quantities. Admin approval
+          Out-of-stock items are shown first. Search to request any other stock item. Admin approval
           sends them to your acceptance list.
         </p>
+        {outOfStockInventory.length ? (
+          <div className="mt-3 rounded-xl border border-rose-400/25 bg-rose-950/20 p-3">
+            <p className="text-sm font-semibold text-rose-200">
+              Out of stock — request replenishment
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {outOfStockInventory.map((row) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  onClick={() => addRestockItem(row.product.id)}
+                  className="rounded-lg border border-rose-300/35 px-3 py-2 text-sm text-rose-100 hover:bg-rose-400/10"
+                >
+                  + {row.product.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-emerald-300">No items are currently out of stock.</p>
+        )}
+        <input
+          value={restockSearch}
+          onChange={(event) => setRestockSearch(event.target.value)}
+          placeholder="Search stock by product name or SKU"
+          className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
+        />
         <div className="mt-3 space-y-2">
           {restockLines.map((line, i) => (
             <div key={i} className="grid gap-2 md:grid-cols-[1fr_140px_auto]">
@@ -687,7 +730,13 @@ export default function StockManagementClient({
                 }
                 className="rounded-xl border border-white/15 bg-slate-950 p-3"
               >
-                {inventory.map((row) => (
+                {(matchingRestockInventory.some((row) => row.product.id === line.productId)
+                  ? matchingRestockInventory
+                  : [
+                      ...matchingRestockInventory,
+                      ...inventory.filter((row) => row.product.id === line.productId),
+                    ]
+                ).map((row) => (
                   <option key={row.product.id} value={row.product.id}>
                     {row.product.name} ({row.quantity} in stock)
                   </option>
@@ -732,7 +781,12 @@ export default function StockManagementClient({
             onClick={() =>
               setRestockLines((rows) => [
                 ...rows,
-                { productId: inventory[0]?.product.id ?? "", quantity: "1" },
+                {
+                  productId:
+                    matchingRestockInventory[0]?.product.id ??
+                    initialRestockProductId,
+                  quantity: "1",
+                },
               ])
             }
             className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200"
