@@ -319,12 +319,17 @@ export default function BranchInventoryPanel({
           ? "Stock entry sent to assigned staff for confirmation before it is added to the balance."
           : "Stock movement saved.",
       );
+      setProductId("");
+      setProductQuery("");
       setQuantity("1");
+      setType("RECEIVE");
       setNote("");
-      if (manual) {
-        setManualName("");
-        setManualSku("");
-      }
+      setManual(false);
+      setManualName("");
+      setManualSku("");
+      setBuyingPrice("");
+      setSellingPrice("");
+      setEditingCataloguePrices(false);
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Stock update failed",
