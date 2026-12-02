@@ -159,6 +159,24 @@ export default function StockManagementClient({
     }
     setMessage(d.error || "Could not update stock entry");
   }
+  async function confirmAllPendingStock() {
+    const awaitingCount = requests.filter((request) => request.status === "APPROVED").length;
+    if (!awaitingCount) return;
+    if (!window.confirm(`Confirm that all ${awaitingCount} listed deliveries physically arrived?`)) return;
+    setBusy(true);
+    const response = await fetch(
+      `/api/branches/${branch.id}/stock-requests/confirm-all${suffix}`,
+      { method: "POST" },
+    );
+    const data = await response.json();
+    setBusy(false);
+    if (!response.ok) {
+      setMessage(data.error || "Could not confirm all stock deliveries");
+      return;
+    }
+    setMessage(`${data.confirmedCount} stock deliveries confirmed and added to balance.`);
+    window.setTimeout(() => window.location.reload(), 350);
+  }
   async function requestRestock() {
     const items = restockLines.map((line) => ({
       productId: line.productId,
@@ -353,11 +371,25 @@ export default function StockManagementClient({
       </section> : null}
       {activeSection === "available" ? <>
       <section className="rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-5">
-        <h2 className="text-xl font-semibold">Products waiting acceptance</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          These are admin-entered deliveries. Confirming moves each item into
-          Available Mombasa stock.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Products waiting acceptance</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              These are admin-entered deliveries. Confirming moves each item into
+              Available Mombasa stock.
+            </p>
+          </div>
+          {requests.some((request) => request.status === "APPROVED") ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void confirmAllPendingStock()}
+              className="rounded-xl border border-cyan-400/50 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Confirming…" : "Accept all stock"}
+            </button>
+          ) : null}
+        </div>
         <div className="mt-3 space-y-2">
           {requests
             .filter((r) => r.status === "APPROVED")
