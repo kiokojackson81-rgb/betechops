@@ -53,6 +53,7 @@ export default function StockManagementClient({
   movements,
 }: Props) {
   const params = useSearchParams();
+  const sectionParam = params.get("section");
   const suffix = params.get("impersonateId")
     ? `?impersonateId=${encodeURIComponent(params.get("impersonateId")!)}`
     : "";
@@ -63,7 +64,11 @@ export default function StockManagementClient({
   ]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [activeSection, setActiveSection] = useState<StockSection>("deduct");
+  const [activeSection, setActiveSection] = useState<StockSection>(
+    sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock"
+      ? sectionParam
+      : "deduct",
+  );
   const [disputeId, setDisputeId] = useState("");
   const [disputeReason, setDisputeReason] = useState("SHORT_DELIVERY");
   const [disputeQuantity, setDisputeQuantity] = useState("");
@@ -82,6 +87,12 @@ export default function StockManagementClient({
     {},
   );
   const [weeklyNote, setWeeklyNote] = useState("");
+  const selectSection = (section: StockSection) => {
+    setActiveSection(section);
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", section);
+    window.history.replaceState({}, "", url);
+  };
   async function allocate() {
     if (!receiptId) {
       setReceiptError("Select the printed receipt number before deducting stock.");
@@ -257,7 +268,7 @@ export default function StockManagementClient({
           <button
             key={section}
             type="button"
-            onClick={() => setActiveSection(section)}
+            onClick={() => selectSection(section)}
             aria-pressed={activeSection === section}
             className={`rounded-xl px-4 py-2 text-sm font-medium transition ${
               activeSection === section
