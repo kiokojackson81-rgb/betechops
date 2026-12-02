@@ -80,6 +80,9 @@ export default function BranchInventoryPanel({
   const [manualSku, setManualSku] = useState("");
   const [buyingPrice, setBuyingPrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
+  const [pendingQuantityEdits, setPendingQuantityEdits] = useState<Record<string, string>>(() =>
+    Object.fromEntries(pendingStock.map((entry) => [entry.id, String(entry.quantity)])),
+  );
   const stockFormRef = useRef<HTMLFormElement>(null);
   const selectedInventory = rows.find((row) => row.product.id === productId);
   const normaliseProduct = (value: string) =>
@@ -201,6 +204,33 @@ export default function BranchInventoryPanel({
     if (!res.ok)
       return setMessage(data.error || "Could not update restock request");
     window.location.reload();
+  }
+  async function updatePendingQuantity(entry: PendingStock) {
+    const quantity = Number(pendingQuantityEdits[entry.id] ?? entry.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setMessage("Enter a whole delivery quantity of at least 1 piece.");
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      const res = await fetch(
+        `/api/branches/${encodeURIComponent(branchId)}/stock-requests/${encodeURIComponent(entry.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "UPDATE_QUANTITY", quantity }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update delivery quantity");
+      setMessage(`${entry.product.name} delivery quantity changed to ${quantity} pieces. Staff will confirm the corrected quantity.`);
+      window.setTimeout(() => window.location.reload(), 250);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update delivery quantity");
+    } finally {
+      setSaving(false);
+    }
   }
   async function reviewStockTake(id: string, action: "APPROVE" | "REJECT") {
     setSaving(true);
@@ -488,9 +518,34 @@ export default function BranchInventoryPanel({
                       </span>
                     ) : null}
                   </span>
-                  <span className="font-semibold text-amber-200">
-                    {entry.quantity} pieces · Waiting for acceptance
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="sr-only" htmlFor={`pending-quantity-${entry.id}`}>
+                      Delivery quantity for {entry.product.name}
+                    </label>
+                    <input
+                      id={`pending-quantity-${entry.id}`}
+                      type="number"
+                      min="1"
+                      value={pendingQuantityEdits[entry.id] ?? String(entry.quantity)}
+                      onChange={(event) =>
+                        setPendingQuantityEdits((current) => ({
+                          ...current,
+                          [entry.id]: event.target.value,
+                        }))
+                      }
+                      className="w-20 rounded-lg border border-amber-300/40 bg-slate-900 px-2 py-1 text-right text-sm text-white"
+                    />
+                    <span className="text-sm text-amber-200">pieces</span>
+                    <button
+                      type="button"
+                      disabled={saving || (pendingQuantityEdits[entry.id] ?? String(entry.quantity)) === String(entry.quantity)}
+                      onClick={() => void updatePendingQuantity(entry)}
+                      className="rounded-lg border border-cyan-400/40 px-2 py-1 text-xs font-semibold text-cyan-100 disabled:opacity-40"
+                    >
+                      Save quantity
+                    </button>
+                    <span className="text-sm font-semibold text-amber-200">Waiting for acceptance</span>
+                  </div>
                   {entry.note ? (
                     <span className="w-full text-xs text-slate-400">
                       {entry.note}

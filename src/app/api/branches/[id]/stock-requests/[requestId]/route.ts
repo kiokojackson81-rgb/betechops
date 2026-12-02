@@ -11,6 +11,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const actorId = identity.resolvedUserId || await getActorId(); const request = await prisma.branchStockRequest.findFirst({ where: { id: requestId, shopId } });
   if (!request || !actorId) return NextResponse.json({ error: "Stock request not found" }, { status: 404 });
   const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
+  if (action === "UPDATE_QUANTITY") {
+    if (!privileged) return NextResponse.json({ error: "Only admin can change a pending delivery quantity" }, { status: 403 });
+    if (request.status !== "PENDING" && request.status !== "APPROVED") {
+      return NextResponse.json({ error: "Only deliveries awaiting approval or acceptance can be edited" }, { status: 400 });
+    }
+    const quantity = Number(body?.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) {
+      return NextResponse.json({ error: "Enter a whole delivery quantity between 1 and 100,000" }, { status: 400 });
+    }
+    const updated = await prisma.branchStockRequest.update({
+      where: { id: request.id },
+      data: {
+        quantity,
+        note: `${request.note || "Admin stock entry"}${request.note ? " · " : ""}Admin corrected pending delivery quantity from ${request.quantity} to ${quantity}`,
+      },
+    });
+    return NextResponse.json({ request: updated });
+  }
   if (action === "APPROVE" || action === "REJECT") {
     if (!privileged) return NextResponse.json({ error: "Only admin can approve stock requests" }, { status: 403 });
     const status = action === "APPROVE" ? "APPROVED" : "REJECTED";
