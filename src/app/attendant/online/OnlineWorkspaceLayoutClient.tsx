@@ -40,7 +40,7 @@ function pageHeading(pathname: string, mode: "online" | "general") {
     return ["POS Pricing", "Review and complete the supervisor pricing queue."];
   }
   if (pathname.includes("/stock")) {
-    return ["Mombasa Stock Management", "Deduct kit components against receipts and record branch stock movements."];
+    return ["Mombasa Stock Management", "Automatically deduct available receipt stock and manage pending stock allocations."];
   }
   if (pathname.includes("/receipts")) {
     return ["Receipts Workspace", "Create receipts and review POS history in one place."];

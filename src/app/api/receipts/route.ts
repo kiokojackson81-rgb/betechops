@@ -26,6 +26,7 @@ import {
 import { adjustProfitForPodDeliveryFee, getPodDeliveryFee, loadPodDeliveryFeeMap } from "@/lib/podDeliveryFee";
 import { computeRecognizedReceiptProfit } from "@/lib/recognizedReceiptProfit";
 import { syncPosReceiptToCustomerAccount } from "@/lib/posCustomerAccountSync";
+import { syncBranchSaleStock } from "@/lib/branchInventory";
 import { waitForReceiptById } from "@/lib/receiptReadAfterWrite";
 import { getProductTableCapabilities, type ProductTableCapabilities } from "@/lib/productTableCapabilities";
 import { recordQuotationEvent } from "@/lib/quoteRequests";
@@ -1731,11 +1732,6 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Mombasa kit components are deliberately deducted later from the
-      // branch stock-management screen against the printed receipt. This
-      // avoids an incorrect automatic deduction and supports kits whose
-      // receipt line differs from their physical components.
-
       // Layaway plan creation/update (guarded for test tx mocks)
       if (docType === "LAYAWAY" && tx.layawayPlan) {
         try {
@@ -1886,6 +1882,56 @@ export async function POST(req: NextRequest) {
           receipt = await tx.receipt.update({ where: { id: existingReceipt.id }, data: receiptData });
         } else {
           receipt = await tx.receipt.create({ data: receiptData });
+        }
+      }
+
+      // A physical branch receipt consumes stock immediately when every
+      // non-delivery line is a product held by that branch in a sufficient
+      // quantity. If even one line is a kit, manual item, or not available in
+      // stock, nothing is deducted here: the whole receipt stays in the stock
+      // queue for the attendant to allocate its physical components.
+      if (enforcedShopId) {
+        const requestedStock = new Map<string, number>();
+        for (const item of createdItems) {
+          if (item.isDeliveryFee) continue;
+          const productId = String(item.product?.id ?? "").trim();
+          if (!productId) continue;
+          requestedStock.set(
+            productId,
+            (requestedStock.get(productId) ?? 0) + Math.max(1, Number(item.quantity) || 1),
+          );
+        }
+        const stockReference = `KIT-RECEIPT:${receipt.id}`;
+        const previousDeductions = await tx.branchStockMovement.findMany({
+          where: { shopId: enforcedShopId, reference: stockReference, type: "SALE" },
+          select: { productId: true, quantityDelta: true },
+        });
+        const previouslyAllocated = new Map<string, number>();
+        for (const movement of previousDeductions) {
+          previouslyAllocated.set(
+            movement.productId,
+            (previouslyAllocated.get(movement.productId) ?? 0) + Math.max(0, -movement.quantityDelta),
+          );
+        }
+        const stockRows = await tx.branchInventory.findMany({
+          where: { shopId: enforcedShopId, productId: { in: [...requestedStock.keys()] } },
+          select: { productId: true, quantity: true },
+        });
+        const availableByProduct = new Map(stockRows.map((row) => [row.productId, row.quantity]));
+        const canAutoAllocate = requestedStock.size > 0 && [...requestedStock].every(([productId, quantity]) =>
+          availableByProduct.has(productId) && quantity - (previouslyAllocated.get(productId) ?? 0) <= (availableByProduct.get(productId) ?? 0),
+        );
+        if (canAutoAllocate) {
+          const productIds = new Set([...requestedStock.keys(), ...previouslyAllocated.keys()]);
+          for (const productId of productIds) {
+            await syncBranchSaleStock(tx, {
+              shopId: enforcedShopId,
+              productId,
+              quantity: requestedStock.get(productId) ?? 0,
+              reference: stockReference,
+              actorId: issuedById,
+            });
+          }
         }
       }
 

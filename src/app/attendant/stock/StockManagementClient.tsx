@@ -248,7 +248,7 @@ export default function StockManagementClient({
       >
         {(
           [
-            ["deduct", "Deduct kit stock"],
+            ["deduct", "Deduct stock"],
             ["weekly", "Weekly stock take"],
             ["available", "Available Mombasa stock"],
             ["restock", "Request restock"],
@@ -277,7 +277,7 @@ export default function StockManagementClient({
       )}
       {activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">
-          Deduct kit stock from a receipt
+          Deduct stock from a receipt
         </h2>
         <select
           value={receiptId}
