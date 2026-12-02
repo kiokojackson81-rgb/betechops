@@ -49,6 +49,7 @@ export default function BranchInventoryPanel({
   movements,
   pendingStock,
   pendingStockTakes,
+  pendingDeductionRequests,
 }: {
   branchId: string;
   initialRows: Row[];
@@ -65,6 +66,14 @@ export default function BranchInventoryPanel({
       varianceReason: string | null;
       product?: Product;
     }>;
+  }>;
+  pendingDeductionRequests: Array<{
+    id: string;
+    quantity: number;
+    reason: string;
+    explanation: string;
+    photoUrl: string;
+    product: Product;
   }>;
 }) {
   const [rows, setRows] = useState(initialRows);
@@ -208,6 +217,21 @@ export default function BranchInventoryPanel({
     setSaving(false);
     if (!res.ok)
       return setMessage(data.error || "Could not update restock request");
+    window.location.reload();
+  }
+  async function reviewDeduction(id: string, action: "APPROVE" | "REJECT") {
+    setSaving(true);
+    const res = await fetch(
+      `/api/branches/${encodeURIComponent(branchId)}/stock-deduction-requests/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      },
+    );
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok) return setMessage(data.error || "Could not review stock deduction request");
     window.location.reload();
   }
   async function updatePendingQuantity(entry: PendingStock) {
@@ -674,6 +698,29 @@ export default function BranchInventoryPanel({
                   </span>
                 </div>
               ))}
+          </div>
+        </section>
+      ) : null}
+      {pendingDeductionRequests.length ? (
+        <section className="mt-5 rounded-2xl border border-rose-400/30 bg-rose-950/10 p-4">
+          <h3 className="font-semibold text-rose-100">Stock deductions awaiting approval</h3>
+          <p className="mt-1 text-sm text-slate-400">Approving deducts stock and records the approved reason in the product audit trail.</p>
+          <div className="mt-3 space-y-3">
+            {pendingDeductionRequests.map((entry) => (
+              <div key={entry.id} className="rounded-xl bg-slate-950/70 p-3 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <strong>{entry.product.name}</strong> · {entry.quantity} pieces · {entry.reason.replaceAll("_", " ")}
+                    <p className="mt-1 text-slate-300">{entry.explanation}</p>
+                    <a href={entry.photoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-cyan-300 underline">View attached photo</a>
+                  </div>
+                  <div className="flex gap-2">
+                    <button disabled={saving} onClick={() => void reviewDeduction(entry.id, "APPROVE")} className="rounded-lg bg-rose-400 px-3 py-1 text-slate-950">Approve & deduct</button>
+                    <button disabled={saving} onClick={() => void reviewDeduction(entry.id, "REJECT")} className="rounded-lg border border-white/20 px-3 py-1 text-slate-200">Reject</button>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       ) : null}

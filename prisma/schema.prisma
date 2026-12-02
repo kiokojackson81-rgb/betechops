@@ -3259,6 +3259,31 @@ enum BranchStockRequestStatus {
   REJECTED
 }
 
+enum BranchStockDeductionRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model BranchStockDeductionRequest {
+  id String @id @default(cuid())
+  shopId String
+  productId String
+  quantity Int
+  reason String
+  explanation String
+  photoUrl String
+  status BranchStockDeductionRequestStatus @default(PENDING)
+  requestedById String
+  reviewedById String?
+  reviewedAt DateTime?
+  reviewNote String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([shopId, status])
+  @@index([shopId, productId])
+}
+
 model BranchStockRequest {
   id String @id @default(cuid())
   shopId String

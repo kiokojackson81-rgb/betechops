@@ -9,7 +9,7 @@ type Product = {
   available?: number;
 };
 type Line = { productId: string; quantity: string };
-type StockSection = "deduct" | "weekly" | "available" | "restock";
+type StockSection = "deduct" | "weekly" | "available" | "restock" | "deduction";
 type Movement = {
   id: string;
   productId: string;
@@ -37,6 +37,7 @@ type Props = {
     status: string;
     note: string | null;
   }>;
+  deductionRequests: Array<{ id: string; productId: string; quantity: number; reason: string; status: string }>;
   canManage: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -48,6 +49,7 @@ export default function StockManagementClient({
   pendingProducts,
   receipts,
   requests,
+  deductionRequests,
   canManage,
   unexplainedLosses,
   movements,
@@ -68,7 +70,7 @@ export default function StockManagementClient({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<StockSection>(
-    sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock"
+    sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock" || sectionParam === "deduction"
       ? sectionParam
       : "deduct",
   );
@@ -82,6 +84,11 @@ export default function StockManagementClient({
   ]);
   const [restockNote, setRestockNote] = useState("");
   const [restockSearch, setRestockSearch] = useState("");
+  const [deductionProductId, setDeductionProductId] = useState("");
+  const [deductionQuantity, setDeductionQuantity] = useState("1");
+  const [deductionReason, setDeductionReason] = useState("DAMAGED");
+  const [deductionExplanation, setDeductionExplanation] = useState("");
+  const [deductionPhoto, setDeductionPhoto] = useState<File | null>(null);
   const [weeklyCounts, setWeeklyCounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       inventory.map((row) => [row.product.id, String(row.quantity)]),
@@ -226,26 +233,33 @@ export default function StockManagementClient({
     );
   };
   const downloadStockList = () => {
-    const escapeCsv = (value: string | number) =>
-      `"${String(value).replaceAll('"', '""')}"`;
-    const csv = [
-      ["Product name", "Quantity", "Recommended selling price (KES)"],
-      ...inventory.map((row) => [
-        row.product.name,
-        row.quantity,
-        Number(row.product.sellingPrice ?? 0),
-      ]),
-    ]
-      .map((row) => row.map(escapeCsv).join(","))
-      .join("\r\n");
-    const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `mombasa-stock-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    window.location.assign(`/api/branches/${branch.id}/inventory/pdf${suffix}`);
   };
+  async function submitDeductionRequest() {
+    const quantity = Number(deductionQuantity);
+    if (!deductionProductId || !Number.isInteger(quantity) || quantity < 1 || deductionExplanation.trim().length < 8 || !deductionPhoto) {
+      return setMessage("Select stock, enter quantity, explanation, and attach a photo.");
+    }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", deductionPhoto);
+      const upload = await fetch(`/api/branches/${branch.id}/stock-deduction-requests/upload${suffix}`, { method: "POST", body: form });
+      const uploadData = await upload.json();
+      if (!upload.ok) throw new Error(uploadData.error || "Could not upload photo");
+      const response = await fetch(`/api/branches/${branch.id}/stock-deduction-requests${suffix}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ productId: deductionProductId, quantity, reason: deductionReason, explanation: deductionExplanation, photoUrl: uploadData.url }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not submit stock deduction request");
+      setMessage("Stock deduction request sent to admin for approval. Stock has not changed.");
+      setDeductionProductId(""); setDeductionQuantity("1"); setDeductionExplanation(""); setDeductionPhoto(null);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not submit stock deduction request");
+    } finally { setBusy(false); }
+  }
   async function submitWeeklyCount() {
     const items = inventory.map((row) => ({
       productId: row.product.id,
@@ -318,6 +332,7 @@ export default function StockManagementClient({
             ["weekly", "Weekly stock take"],
             ["available", "Available Mombasa stock"],
             ["restock", "Request restock"],
+            ["deduction", "Report loss / damage"],
           ] as Array<[StockSection, string]>
         ).map(([section, label]) => (
           <button
@@ -582,7 +597,7 @@ export default function StockManagementClient({
             disabled={!inventory.length}
             className="rounded-xl border border-cyan-400/45 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Download stock list
+            Download PDF list
           </button>
         </div>
         <div className="mt-4 space-y-2">
@@ -834,6 +849,24 @@ export default function StockManagementClient({
             Submit restock request
           </button>
         </div>
+      </section> : null}
+      {activeSection === "deduction" ? <section className="rounded-3xl border border-rose-400/25 bg-slate-900/70 p-5">
+        <h2 className="text-xl font-semibold">Report stock loss, damage or exchange</h2>
+        <p className="mt-1 text-sm text-slate-400">Stock is deducted only after an admin approves this request.</p>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <select value={deductionProductId} onChange={(event) => setDeductionProductId(event.target.value)} className="rounded-xl border border-white/15 bg-slate-950 p-3">
+            <option value="">Select affected product</option>
+            {inventory.filter((row) => row.quantity > 0).map((row) => <option key={row.id} value={row.product.id}>{row.product.name} ({row.quantity} available)</option>)}
+          </select>
+          <input type="number" min="1" value={deductionQuantity} onChange={(event) => setDeductionQuantity(event.target.value)} placeholder="Quantity to deduct" className="rounded-xl border border-white/15 bg-slate-950 p-3" />
+          <select value={deductionReason} onChange={(event) => setDeductionReason(event.target.value)} className="rounded-xl border border-white/15 bg-slate-950 p-3">
+            <option value="DAMAGED">Damaged</option><option value="FAULTY">Faulty / defective</option><option value="LOSS">Loss / missing stock</option><option value="EXCHANGE">Customer exchange</option><option value="EXPIRED">Expired / obsolete</option><option value="OTHER">Other</option>
+          </select>
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setDeductionPhoto(event.target.files?.[0] ?? null)} className="rounded-xl border border-white/15 bg-slate-950 p-3 text-sm" />
+        </div>
+        <textarea value={deductionExplanation} onChange={(event) => setDeductionExplanation(event.target.value)} placeholder="Explain what happened, where, and any customer or delivery reference" className="mt-3 min-h-28 w-full rounded-xl border border-white/15 bg-slate-950 p-3" />
+        <button type="button" disabled={busy} onClick={() => void submitDeductionRequest()} className="mt-3 rounded-xl bg-rose-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50">Submit for admin approval</button>
+        {deductionRequests.length ? <p className="mt-3 text-sm text-slate-400">Your recent deduction requests: {deductionRequests.map((request) => `${request.reason} × ${request.quantity} (${request.status.toLowerCase()})`).join(" · ")}</p> : null}
       </section> : null}
       {message && (
         <p className="rounded-xl bg-white/5 p-3 text-amber-200">{message}</p>

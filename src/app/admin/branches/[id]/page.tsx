@@ -34,6 +34,7 @@ export default async function BranchWorkspacePage({
     movements,
     pendingRequests,
     pendingStockTakes,
+    pendingDeductionRequests,
   ] = await Promise.all([
     prisma.order.aggregate({
       where: { shopId: branch.id, createdAt: { gte: startOfToday } },
@@ -86,6 +87,11 @@ export default async function BranchWorkspacePage({
       where: { shopId: branch.id, status: "PENDING" },
       orderBy: { createdAt: "desc" },
       take: 30,
+    }),
+    prisma.branchStockDeductionRequest.findMany({
+      where: { shopId: branch.id, status: "PENDING" },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
     }),
   ]);
   const stockTakeItems = await prisma.branchStockTakeItem.findMany({
@@ -176,6 +182,16 @@ export default async function BranchWorkspacePage({
                 (product) => product.id === item.productId,
               ),
             })),
+        }))}
+        pendingDeductionRequests={pendingDeductionRequests.map((request) => ({
+          id: request.id,
+          quantity: request.quantity,
+          reason: request.reason,
+          explanation: request.explanation,
+          photoUrl: request.photoUrl,
+          product: products.find((product) => product.id === request.productId) ?? {
+            id: request.productId, name: "Stock item", sku: "", sellingPrice: 0, lastBuyingPrice: null,
+          },
         }))}
       />
     </main>
