@@ -225,6 +225,27 @@ export default function StockManagementClient({
         : [...lines, { productId, quantity: "1" }],
     );
   };
+  const downloadStockList = () => {
+    const escapeCsv = (value: string | number) =>
+      `"${String(value).replaceAll('"', '""')}"`;
+    const csv = [
+      ["Product name", "Quantity", "Recommended selling price (KES)"],
+      ...inventory.map((row) => [
+        row.product.name,
+        row.quantity,
+        Number(row.product.sellingPrice ?? 0),
+      ]),
+    ]
+      .map((row) => row.map(escapeCsv).join(","))
+      .join("\r\n");
+    const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `mombasa-stock-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   async function submitWeeklyCount() {
     const items = inventory.map((row) => ({
       productId: row.product.id,
@@ -547,11 +568,23 @@ export default function StockManagementClient({
         </section>
       ) : null}
       <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
-        <h2 className="text-xl font-semibold">Available Mombasa stock</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Open any product to see only its own receipt sales, supplies,
-          adjustments, and incidents.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Available Mombasa stock</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Open any product to see only its own receipt sales, supplies,
+              adjustments, and incidents.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={downloadStockList}
+            disabled={!inventory.length}
+            className="rounded-xl border border-cyan-400/45 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Download stock list
+          </button>
+        </div>
         <div className="mt-4 space-y-2">
           {inventory.map((row) => {
             const audit = movements.filter(
