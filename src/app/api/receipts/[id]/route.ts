@@ -385,6 +385,20 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
         include: { order: { include: { items: true, layawayPlan: true } } },
       });
       if (!existing) throw new Error("Receipt not found");
+      // Once stock has been deducted, the printed receipt becomes the source of
+      // truth for the stock ledger. Editing its items would otherwise create a
+      // receipt/stock mismatch that could hide a loss. Admins can cancel and
+      // reissue the receipt instead; cancellation reverses the linked movement.
+      const allocatedStock = await tx.branchStockMovement.findFirst({
+        where: {
+          shopId: existing.order.shopId,
+          reference: `KIT-RECEIPT:${existing.id}`,
+        },
+        select: { id: true },
+      });
+      if (allocatedStock) {
+        throw new Error("This receipt has approved stock deductions and cannot be edited. Cancel it to return the stock, then create a corrected receipt.");
+      }
       const dataAttendantId =
         existing.data && typeof existing.data === "object"
           ? String((existing.data as Record<string, unknown>).attendantId ?? "").trim() || null
