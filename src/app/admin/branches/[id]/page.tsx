@@ -168,16 +168,17 @@ export default async function BranchWorkspacePage({
       expected.set(item.productId, { quantity: (prior?.quantity ?? 0) + item.quantity, name: item.product.name });
     }
     const allocated = allocationByReceipt.get(receipt.id);
-    const matched = Boolean(allocated) && allocated.size === expected.size && [...expected].every(([productId, item]) => allocated.get(productId)?.quantity === item.quantity);
+    const allocatedItems = allocated ?? new Map<string, { quantity: number; name: string }>();
+    const matched = Boolean(allocated) && allocatedItems.size === expected.size && [...expected].every(([productId, item]) => allocatedItems.get(productId)?.quantity === item.quantity);
     return {
       id: receipt.id,
       number: receipt.receiptNumber ?? receipt.order.orderNumber,
       customer: receipt.order.customerName,
       generatedAt: receipt.generatedAt,
       expectedUnits: [...expected.values()].reduce((total, item) => total + item.quantity, 0),
-      allocatedUnits: allocated ? [...allocated.values()].reduce((total, item) => total + item.quantity, 0) : 0,
+      allocatedUnits: [...allocatedItems.values()].reduce((total, item) => total + item.quantity, 0),
       expectedItems: [...expected.values()].map((item) => `${item.name} × ${item.quantity}`).join(", "),
-      allocatedItems: allocated ? [...allocated.values()].map((item) => `${item.name} × ${item.quantity}`).join(", ") : "No stock deduction yet",
+      allocatedItems: allocated ? [...allocatedItems.values()].map((item) => `${item.name} × ${item.quantity}`).join(", ") : "No stock deduction yet",
       status: !allocated ? "WAITING" : matched ? "MATCHED" : "REVIEW",
     };
   });
