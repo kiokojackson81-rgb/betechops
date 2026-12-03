@@ -1372,6 +1372,40 @@ export async function POST(req: NextRequest) {
   const deposit = docType === "LAYAWAY" ? parseNumber(payload?.deposit || 0) : 0;
   const balance = docType === "LAYAWAY" ? Math.max(0, total - deposit) : 0;
 
+  // Pricing is a frequent source of accidental loss. Attendants may use the
+  // published catalogue price, but a zero-price line or a deep discount needs
+  // an administrator's deliberate action and audit trail.
+  const canOverrideReceiptPrice = guard.role === "ADMIN" || guard.role === "SUPERVISOR";
+  if (!items.length) {
+    return NextResponse.json({ ok: false, error: "Add at least one item before creating a receipt." }, { status: 400 });
+  }
+  if (!canOverrideReceiptPrice) {
+    const zeroPricedItem = items.find((item: any) => !isDeliveryFeePayloadItem(item) && parseNumber(item?.unitPrice ?? item?.sellingPrice ?? 0) <= 0);
+    if (zeroPricedItem) {
+      return NextResponse.json({ ok: false, error: "A receipt item cannot have a zero price. Ask an admin to approve any free item or special price." }, { status: 403 });
+    }
+    if (subtotal > 0 && discount > subtotal * 0.2) {
+      return NextResponse.json({ ok: false, error: "Discounts above 20% require admin approval." }, { status: 403 });
+    }
+    const selectedProductIds = Array.from(new Set(items.map((item: any) => typeof item?.productId === "string" ? item.productId.trim() : "").filter(Boolean)));
+    if (selectedProductIds.length) {
+      const cataloguePrices = await prisma.product.findMany({
+        where: { id: { in: selectedProductIds } },
+        select: { id: true, sellingPrice: true, name: true },
+      });
+      const catalogueById = new Map(cataloguePrices.map((product) => [product.id, product]));
+      const underpricedItem = items.find((item: any) => {
+        const product = catalogueById.get(String(item?.productId ?? ""));
+        const unitPrice = parseNumber(item?.unitPrice ?? item?.sellingPrice ?? 0);
+        return product && Number(product.sellingPrice) > 0 && unitPrice < Number(product.sellingPrice) * 0.8;
+      });
+      if (underpricedItem) {
+        const product = catalogueById.get(String(underpricedItem.productId));
+        return NextResponse.json({ ok: false, error: `${product?.name ?? "This item"} is priced more than 20% below its catalogue price. Ask an admin to approve the special price.` }, { status: 403 });
+      }
+    }
+  }
+
   if (isProjectReceipt && !normalizedDeliveryAddress) {
     return NextResponse.json(
       { ok: false, error: "Project address is required." },
