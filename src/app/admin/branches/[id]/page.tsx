@@ -35,6 +35,8 @@ export default async function BranchWorkspacePage({
     pendingRequests,
     pendingStockTakes,
     pendingDeductionRequests,
+    soldItems,
+    receiptLedger,
   ] = await Promise.all([
     prisma.order.aggregate({
       where: { shopId: branch.id, createdAt: { gte: startOfToday } },
@@ -93,7 +95,78 @@ export default async function BranchWorkspacePage({
       orderBy: { updatedAt: "desc" },
       take: 100,
     }),
+    prisma.orderItem.findMany({
+      where: { order: { shopId: branch.id, status: { not: "CANCELED" } } },
+      select: {
+        quantity: true,
+        sellingPrice: true,
+        product: { select: { lastBuyingPrice: true } },
+      },
+    }),
+    prisma.receipt.findMany({
+      where: { order: { shopId: branch.id, status: { not: "CANCELED" } } },
+      select: {
+        id: true,
+        receiptNumber: true,
+        generatedAt: true,
+        order: {
+          select: {
+            orderNumber: true,
+            customerName: true,
+            items: { select: { productId: true, quantity: true } },
+          },
+        },
+      },
+      orderBy: { generatedAt: "desc" },
+      take: 300,
+    }),
   ]);
+  const receiptAllocationMovements = await prisma.branchStockMovement.findMany({
+    where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } },
+    select: { productId: true, quantityDelta: true, reference: true },
+    take: 5000,
+  });
+  const salesSummary = soldItems.reduce(
+    (summary, item) => {
+      const quantity = item.quantity;
+      const revenue = quantity * Number(item.sellingPrice);
+      const cost = quantity * Number(item.product.lastBuyingPrice ?? 0);
+      return {
+        unitsSold: summary.unitsSold + quantity,
+        revenue: summary.revenue + revenue,
+        estimatedCost: summary.estimatedCost + cost,
+      };
+    },
+    { unitsSold: 0, revenue: 0, estimatedCost: 0 },
+  );
+  const allocationByReceipt = new Map<string, Map<string, number>>();
+  for (const movement of receiptAllocationMovements) {
+    const receiptId = movement.reference?.replace("KIT-RECEIPT:", "");
+    if (!receiptId) continue;
+    const allocations = allocationByReceipt.get(receiptId) ?? new Map<string, number>();
+    allocations.set(movement.productId, (allocations.get(movement.productId) ?? 0) + Math.abs(movement.quantityDelta));
+    allocationByReceipt.set(receiptId, allocations);
+  }
+  const receiptChecks = receiptLedger.map((receipt) => {
+    const expected = new Map<string, number>();
+    for (const item of receipt.order.items) expected.set(item.productId, (expected.get(item.productId) ?? 0) + item.quantity);
+    const allocated = allocationByReceipt.get(receipt.id);
+    const matched = Boolean(allocated) && allocated.size === expected.size && [...expected].every(([productId, quantity]) => allocated.get(productId) === quantity);
+    return {
+      id: receipt.id,
+      number: receipt.receiptNumber ?? receipt.order.orderNumber,
+      customer: receipt.order.customerName,
+      generatedAt: receipt.generatedAt,
+      expectedUnits: [...expected.values()].reduce((total, quantity) => total + quantity, 0),
+      allocatedUnits: allocated ? [...allocated.values()].reduce((total, quantity) => total + quantity, 0) : 0,
+      status: !allocated ? "WAITING" : matched ? "MATCHED" : "REVIEW",
+    };
+  });
+  const reconciliation = {
+    matched: receiptChecks.filter((check) => check.status === "MATCHED").length,
+    waiting: receiptChecks.filter((check) => check.status === "WAITING").length,
+    review: receiptChecks.filter((check) => check.status === "REVIEW").length,
+  };
   const stockTakeItems = await prisma.branchStockTakeItem.findMany({
     where: { stockTakeId: { in: pendingStockTakes.map((take) => take.id) } },
   });
@@ -164,6 +237,30 @@ export default async function BranchWorkspacePage({
             {today._count.id}
           </p>
         </div>
+      </section>
+      <section className="rounded-3xl border border-cyan-400/25 bg-slate-900/70 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">Stock control intelligence</p>
+            <h2 className="mt-1 text-xl font-semibold text-white">Sales, margin and receipt-to-stock checks</h2>
+            <p className="mt-1 text-sm text-slate-400">A receipt is safe only when its exact product quantities are deducted from branch stock.</p>
+          </div>
+          <Link href={receiptsHref} className="rounded-xl border border-cyan-300/40 px-4 py-2 text-sm font-semibold text-cyan-200 hover:bg-cyan-300/10">Review sales & receipts</Link>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            ["Units sold", salesSummary.unitsSold.toLocaleString(), "text-white"],
+            ["Sales revenue", `KES ${salesSummary.revenue.toLocaleString()}`, "text-emerald-300"],
+            ["Estimated gross profit", `KES ${(salesSummary.revenue - salesSummary.estimatedCost).toLocaleString()}`, "text-emerald-300"],
+            ["Receipts needing action", String(reconciliation.waiting + reconciliation.review), reconciliation.waiting + reconciliation.review ? "text-amber-300" : "text-emerald-300"],
+          ].map(([label, value, color]) => <div key={label} className="rounded-2xl bg-slate-950/80 p-4"><p className="text-xs uppercase tracking-wide text-slate-400">{label}</p><p className={`mt-2 text-xl font-semibold ${color}`}>{value}</p></div>)}
+        </div>
+        <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
+          <p className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-emerald-200"><strong>{reconciliation.matched}</strong> receipts fully matched to stock deduction</p>
+          <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-amber-200"><strong>{reconciliation.waiting}</strong> receipts waiting for approved stock deduction</p>
+          <p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-rose-200"><strong>{reconciliation.review}</strong> receipts have a quantity or item mismatch</p>
+        </div>
+        {receiptChecks.some((check) => check.status !== "MATCHED") ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[600px] text-left text-sm"><thead className="text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Receipt</th><th className="pb-2">Customer</th><th className="pb-2">Receipt units</th><th className="pb-2">Stock deducted</th><th className="pb-2">Status</th></tr></thead><tbody>{receiptChecks.filter((check) => check.status !== "MATCHED").slice(0, 12).map((check) => <tr key={check.id} className="border-t border-white/10"><td className="py-3 font-medium text-white">{check.number}</td><td className="py-3 text-slate-300">{check.customer}</td><td className="py-3">{check.expectedUnits}</td><td className="py-3">{check.allocatedUnits}</td><td className={`py-3 font-semibold ${check.status === "REVIEW" ? "text-rose-300" : "text-amber-300"}`}>{check.status === "REVIEW" ? "Review mismatch" : "Waiting deduction"}</td></tr>)}</tbody></table></div> : <p className="mt-4 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">All recorded branch receipts are matched to the stock deducted.</p>}
       </section>
       <BranchInventoryPanel
         branchId={branch.id}

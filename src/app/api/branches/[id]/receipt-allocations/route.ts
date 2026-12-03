@@ -34,7 +34,24 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       ...(gate.privileged ? {} : { issuedById: gate.actorId }),
       id: { notIn: allocatedIds },
     },
-    select: { id: true, receiptNumber: true, generatedAt: true, order: { select: { orderNumber: true, customerName: true } } },
+    select: {
+      id: true,
+      receiptNumber: true,
+      generatedAt: true,
+      order: {
+        select: {
+          orderNumber: true,
+          customerName: true,
+          items: {
+            select: {
+              productId: true,
+              quantity: true,
+              product: { select: { id: true, name: true, sku: true, sellingPrice: true } },
+            },
+          },
+        },
+      },
+    },
     orderBy: { generatedAt: "desc" }, take: 100,
   });
   const stock = await prisma.branchInventory.findMany({
@@ -48,9 +65,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const gate = await access(req, shopId); if (!gate.ok) return gate.res;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  const receipt = await prisma.receipt.findFirst({ where: { id: parsed.data.receiptId, order: { shopId, status: { not: "CANCELED" }, ...(gate.privileged ? {} : { attendantId: gate.actorId }) }, ...(gate.privileged ? {} : { issuedById: gate.actorId }) }, select: { id: true, receiptNumber: true, order: { select: { orderNumber: true } } } });
+  const receipt = await prisma.receipt.findFirst({
+    where: { id: parsed.data.receiptId, order: { shopId, status: { not: "CANCELED" }, ...(gate.privileged ? {} : { attendantId: gate.actorId }) }, ...(gate.privileged ? {} : { issuedById: gate.actorId }) },
+    select: { id: true, receiptNumber: true, order: { select: { orderNumber: true, items: { select: { productId: true, quantity: true } } } } },
+  });
   if (!receipt) return NextResponse.json({ error: "This receipt is not available for your branch account" }, { status: 404 });
   const grouped = Object.values(parsed.data.items.reduce<Record<string, { productId: string; quantity: number }>>((all, item) => { all[item.productId] = { productId: item.productId, quantity: (all[item.productId]?.quantity ?? 0) + item.quantity }; return all; }, {}));
+  const receiptItems = Object.values(receipt.order.items.reduce<Record<string, { productId: string; quantity: number }>>((all, item) => {
+    all[item.productId] = { productId: item.productId, quantity: (all[item.productId]?.quantity ?? 0) + item.quantity };
+    return all;
+  }, {}));
+  const expectedByProduct = new Map(receiptItems.map((item) => [item.productId, item.quantity]));
+  const allocationMatchesReceipt =
+    grouped.length === receiptItems.length &&
+    grouped.every((item) => expectedByProduct.get(item.productId) === item.quantity);
+  if (!allocationMatchesReceipt) {
+    return NextResponse.json(
+      {
+        error: "Stock deduction must exactly match the product and quantity printed on this receipt. Do not add, replace, or increase items. If this is a kit, ask an admin to configure its approved components.",
+      },
+      { status: 409 },
+    );
+  }
   try {
     await prisma.$transaction(async tx => {
       const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}` }, select: { id: true } });

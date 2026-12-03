@@ -28,7 +28,11 @@ type Props = {
   receipts: Array<{
     id: string;
     receiptNumber: string | null;
-    order: { orderNumber: string; customerName: string };
+    order: {
+      orderNumber: string;
+      customerName: string;
+      items: Array<{ productId: string; quantity: number; product: Product }>;
+    };
   }>;
   requests: Array<{
     id: string;
@@ -62,11 +66,9 @@ export default function StockManagementClient({
   const outOfStockInventory = inventory.filter((row) => row.quantity <= 0);
   const initialRestockProductId =
     outOfStockInventory[0]?.product.id ?? inventory[0]?.product.id ?? "";
-  const [receiptId, setReceiptId] = useState(receipts[0]?.id ?? "");
+  const [receiptId, setReceiptId] = useState("");
   const [receiptError, setReceiptError] = useState("");
-  const [lines, setLines] = useState<Line[]>([
-    { productId: products[0]?.id ?? "", quantity: "1" },
-  ]);
+  const [lines, setLines] = useState<Line[]>([{ productId: "", quantity: "1" }]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<StockSection>(
@@ -133,6 +135,16 @@ export default function StockManagementClient({
         : d.error || "Could not deduct stock",
     );
   }
+  const selectReceiptForAllocation = (nextReceiptId: string) => {
+    setReceiptId(nextReceiptId);
+    setReceiptError("");
+    const receipt = receipts.find((item) => item.id === nextReceiptId);
+    setLines(
+      receipt?.order.items.length
+        ? receipt.order.items.map((item) => ({ productId: item.productId, quantity: String(item.quantity) }))
+        : [{ productId: "", quantity: "1" }],
+    );
+  };
   async function action(id: string, action: string, reason?: string) {
     if (
       action === "CONFIRM_RECEIVED" &&
@@ -300,24 +312,7 @@ export default function StockManagementClient({
         : d.error || "Could not submit weekly stock take",
     );
   }
-  const productSelect = (line: Line, i: number) => (
-    <select
-      value={line.productId}
-      onChange={(e) =>
-        setLines((x) =>
-          x.map((v, n) => (n === i ? { ...v, productId: e.target.value } : v)),
-        )
-      }
-      className="rounded-xl border border-white/15 bg-slate-950 p-3"
-    >
-      {products.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name} ({p.available ?? 0}) — KES{" "}
-          {Number(p.sellingPrice ?? 0).toLocaleString()}
-        </option>
-      ))}
-    </select>
-  );
+  const selectedReceipt = receipts.find((receipt) => receipt.id === receiptId);
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-5 text-slate-100">
       <section className="rounded-3xl border border-emerald-400/25 bg-slate-900 p-6">
@@ -366,7 +361,7 @@ export default function StockManagementClient({
         </h2>
         <select
           value={receiptId}
-          onChange={(e) => { setReceiptId(e.target.value); setReceiptError(""); }}
+          onChange={(e) => selectReceiptForAllocation(e.target.value)}
           className="mt-4 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
         >
           <option value="">Select your printed receipt</option>
@@ -379,45 +374,24 @@ export default function StockManagementClient({
         {receiptError ? <p role="alert" className="mt-2 text-sm font-medium text-rose-300">{receiptError}</p> : null}
         <div className="mt-3 space-y-2">
           {lines.map((line, i) => (
-            <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px_auto]">
-              {productSelect(line, i)}
+            <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px]">
+              <div className="rounded-xl border border-white/15 bg-slate-950 p-3">
+                {selectedReceipt?.order.items.find((item) => item.productId === line.productId)?.product.name ?? "Select a receipt first"}
+              </div>
               <input
-                min="1"
                 type="number"
                 value={line.quantity}
-                onChange={(e) =>
-                  setLines((x) =>
-                    x.map((v, n) =>
-                      n === i ? { ...v, quantity: e.target.value } : v,
-                    ),
-                  )
-                }
+                readOnly
+                aria-label="Receipt quantity"
                 className="rounded-xl border border-white/15 bg-slate-950 p-3"
               />
-              {lines.length > 1 ? (
-                <button
-                  onClick={() => setLines((x) => x.filter((_, n) => n !== i))}
-                >
-                  Remove
-                </button>
-              ) : null}
             </div>
           ))}
         </div>
+        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Items and quantities are locked to the printed receipt. Contact an admin before correcting a receipt.</p> : null}
         <div className="mt-3 flex gap-3">
           <button
-            onClick={() =>
-              setLines((x) => [
-                ...x,
-                { productId: products[0]?.id ?? "", quantity: "1" },
-              ])
-            }
-            className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200"
-          >
-            + Add item
-          </button>
-          <button
-            disabled={busy || !products.length}
+            disabled={busy || !receiptId || !lines.length}
             onClick={() => void allocate()}
             className="rounded-xl bg-rose-400 px-4 py-2 text-slate-950"
           >
