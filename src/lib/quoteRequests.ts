@@ -1409,6 +1409,9 @@ async function findPreviousCustomerQuoteAssignee(input: Pick<QuoteRequestCreateI
   if (phone) conditions.push(Prisma.sql`"customerPhone" = ${phone}`);
   if (email) conditions.push(Prisma.sql`LOWER(COALESCE("customerEmail", '')) = ${email}`);
   if (!conditions.length) return null;
+  const customerAccountPriority = customerUserId
+    ? Prisma.sql`CASE WHEN "customerUserId" = ${customerUserId} THEN 0 ELSE 1 END`
+    : Prisma.sql`1`;
 
   const rows = await prisma.$queryRaw<Array<{ assignedAttendantId: string | null }>>(Prisma.sql`
     SELECT "assignedAttendantId"
@@ -1416,7 +1419,7 @@ async function findPreviousCustomerQuoteAssignee(input: Pick<QuoteRequestCreateI
     WHERE "assignedAttendantId" IS NOT NULL
       AND (${Prisma.join(conditions, " OR ")})
     ORDER BY
-      CASE WHEN ${customerUserId || null} IS NOT NULL AND "customerUserId" = ${customerUserId || null} THEN 0 ELSE 1 END,
+      ${customerAccountPriority},
       "updatedAt" DESC,
       "createdAt" DESC
     LIMIT 1
