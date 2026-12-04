@@ -42,6 +42,7 @@ type Props = {
     note: string | null;
   }>;
   deductionRequests: Array<{ id: string; productId: string; quantity: number; reason: string; status: string }>;
+  receiptStockReviews: Array<{ id: string; receiptId: string; note: string | null; reviewedAt: Date }>;
   canManage: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -54,6 +55,7 @@ export default function StockManagementClient({
   receipts,
   requests,
   deductionRequests,
+  receiptStockReviews,
   canManage,
   unexplainedLosses,
   movements,
@@ -199,6 +201,18 @@ export default function StockManagementClient({
     }
     setMessage(`${data.confirmedCount} stock deliveries confirmed and added to balance.`);
     window.setTimeout(() => window.location.reload(), 350);
+  }
+  async function acknowledgeReturnedReceiptStock(reviewId: string) {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/branches/${branch.id}/receipt-stock-reviews/${reviewId}/acknowledge${suffix}`, { method: "PATCH" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not acknowledge returned stock");
+      setMessage("Stock correction acknowledged. The returned quantity is now available in branch stock.");
+      window.setTimeout(() => window.location.reload(), 250);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not acknowledge returned stock");
+    } finally { setBusy(false); }
   }
   async function requestRestock() {
     const items = restockLines.map((line) => ({
@@ -355,6 +369,11 @@ export default function StockManagementClient({
           adjustments need review.
         </p>
       )}
+      {receiptStockReviews.length ? <section className="rounded-3xl border border-amber-400/35 bg-amber-400/5 p-5">
+        <h2 className="text-xl font-semibold text-amber-100">Receipt stock correction needs your acknowledgement</h2>
+        <p className="mt-1 text-sm text-slate-300">An administrator rejected a receipt deduction and returned the affected stock to this branch. Review the reason, then acknowledge the correction.</p>
+        <div className="mt-3 space-y-2">{receiptStockReviews.map((review) => <div key={review.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950 p-3"><div><p className="font-semibold text-white">Receipt stock correction</p><p className="text-sm text-slate-300">{review.note || "No reason supplied by admin."}</p></div><button type="button" disabled={busy} onClick={() => void acknowledgeReturnedReceiptStock(review.id)} className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Acknowledge returned stock</button></div>)}</div>
+      </section> : null}
       {activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">
           Deduct stock from a receipt

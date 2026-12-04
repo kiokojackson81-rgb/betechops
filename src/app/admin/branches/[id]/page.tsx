@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import BranchInventoryPanel from "./BranchInventoryPanel";
+import ReceiptStockReviewPanel from "./ReceiptStockReviewPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,7 @@ export default async function BranchWorkspacePage({
     soldItems,
     receiptLedger,
     approvedLossMovements,
+    receiptStockReviews,
   ] = await Promise.all([
     prisma.order.aggregate({
       where: { shopId: branch.id, createdAt: { gte: startOfToday } },
@@ -126,6 +128,10 @@ export default async function BranchWorkspacePage({
       select: { quantityDelta: true, product: { select: { lastBuyingPrice: true } } },
       take: 5000,
     }),
+    prisma.branchReceiptStockReview.findMany({
+      where: { shopId: branch.id },
+      select: { receiptId: true, status: true, note: true, acknowledgedAt: true },
+    }),
   ]);
   const receiptAllocationMovements = await prisma.branchStockMovement.findMany({
     where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } },
@@ -179,7 +185,8 @@ export default async function BranchWorkspacePage({
       allocatedUnits: [...allocatedItems.values()].reduce((total, item) => total + item.quantity, 0),
       expectedItems: [...expected.values()].map((item) => `${item.name} × ${item.quantity}`).join(", "),
       allocatedItems: allocated ? [...allocatedItems.values()].map((item) => `${item.name} × ${item.quantity}`).join(", ") : "No stock deduction yet",
-      status: !allocated ? "WAITING" : matched ? "MATCHED" : "REVIEW",
+      status: !allocated ? "WAITING" : matched ? "MATCHED" : "REVIEW" as const,
+      review: receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null,
     };
   });
   const reconciliation = {
@@ -282,7 +289,7 @@ export default async function BranchWorkspacePage({
           <p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-rose-200"><strong>{reconciliation.review}</strong> receipts have a quantity or item mismatch</p>
         </div>
         {approvedLossSummary.units > 0 ? <p className="mt-3 text-sm text-rose-200">Approved loss, damage, exchange and fault requests have removed <strong>{approvedLossSummary.units}</strong> units at an estimated cost of <strong>KES {approvedLossSummary.value.toLocaleString()}</strong>. This is separated from sales margin for review.</p> : null}
-        {receiptChecks.some((check) => check.status !== "MATCHED") ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-2">Receipt</th><th className="pb-2">Receipt items</th><th className="pb-2">Stock deduction</th><th className="pb-2">Status</th></tr></thead><tbody>{receiptChecks.filter((check) => check.status !== "MATCHED").slice(0, 12).map((check) => <tr key={check.id} className="border-t border-white/10 align-top"><td className="py-3 font-medium text-white"><span className="block">{check.number}</span><span className="font-normal text-slate-400">{check.customer}</span></td><td className="py-3 text-slate-200"><span className="block">{check.expectedItems}</span><span className="text-xs text-slate-500">{check.expectedUnits} units on receipt</span></td><td className="py-3 text-slate-200"><span className="block">{check.allocatedItems}</span><span className="text-xs text-slate-500">{check.allocatedUnits} units deducted</span></td><td className={`py-3 font-semibold ${check.status === "REVIEW" ? "text-rose-300" : "text-amber-300"}`}>{check.status === "REVIEW" ? "Review mismatch" : "Waiting deduction"}</td></tr>)}</tbody></table></div> : <p className="mt-4 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">All recorded branch receipts are matched to the stock deducted.</p>}
+        <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} />
       </section>
       <BranchInventoryPanel
         branchId={branch.id}
