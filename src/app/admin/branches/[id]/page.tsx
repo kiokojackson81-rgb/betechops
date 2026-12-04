@@ -130,7 +130,7 @@ export default async function BranchWorkspacePage({
     }),
     prisma.branchReceiptStockReview.findMany({
       where: { shopId: branch.id },
-      select: { receiptId: true, status: true, note: true, acknowledgedAt: true },
+      select: { receiptId: true, status: true, note: true, acknowledgedAt: true, items: { select: { productId: true, action: true } } },
     }),
   ]);
   const receiptAllocationMovements = await prisma.branchStockMovement.findMany({
@@ -185,6 +185,7 @@ export default async function BranchWorkspacePage({
       allocatedUnits: [...allocatedItems.values()].reduce((total, item) => total + item.quantity, 0),
       expectedItems: [...expected.values()].map((item) => `${item.name} × ${item.quantity}`).join(", "),
       allocatedItems: allocated ? [...allocatedItems.values()].map((item) => `${item.name} × ${item.quantity}`).join(", ") : "No stock deduction yet",
+      allocatedProductItems: allocated ? [...allocated.entries()].map(([productId, item]) => ({ productId, name: item.name, quantity: item.quantity })) : [],
       status: !allocated ? "WAITING" : matched ? "MATCHED" : "REVIEW" as const,
       review: receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null,
     };

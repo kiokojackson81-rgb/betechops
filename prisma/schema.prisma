@@ -3271,6 +3271,11 @@ enum BranchReceiptStockReviewStatus {
   ACKNOWLEDGED
 }
 
+enum BranchReceiptStockReviewItemAction {
+  ACCEPTED
+  RETURNED
+}
+
 /// Immutable audit of an administrator's review of a receipt stock mismatch.
 /// RETURNED means the deducted stock was put back; the attendant must then
 /// acknowledge that correction before the item is considered closed.
@@ -3286,10 +3291,24 @@ model BranchReceiptStockReview {
   acknowledgedAt DateTime?
   createdAt     DateTime                        @default(now())
   updatedAt     DateTime                        @updatedAt
+  items         BranchReceiptStockReviewItem[]
 
   @@unique([shopId, receiptId])
   @@index([shopId, status])
   @@index([attendantId, status])
+}
+
+model BranchReceiptStockReviewItem {
+  id        String                              @id @default(cuid())
+  reviewId  String
+  productId String
+  quantity  Int
+  action    BranchReceiptStockReviewItemAction
+  createdAt DateTime                            @default(now())
+  review    BranchReceiptStockReview            @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, productId])
+  @@index([productId])
 }
 
 model BranchStockDeductionRequest {
