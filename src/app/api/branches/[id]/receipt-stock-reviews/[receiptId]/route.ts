@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
-import { recordBranchStockMovement } from "@/lib/branchInventory";
+import { recordBranchStockMovement, syncBranchSaleStock } from "@/lib/branchInventory";
 import { prisma } from "@/lib/prisma";
 
 const bodySchema = z.object({
-  action: z.enum(["ACCEPT", "REJECT"]),
-  productIds: z.array(z.string().min(1)).min(1),
+  action: z.enum(["ACCEPT", "REJECT", "ADJUST"]),
+  productIds: z.array(z.string().min(1)).min(1).optional(),
+  items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(0) })).optional(),
   note: z.string().trim().max(1000).optional(),
 });
 
@@ -17,7 +18,7 @@ export async function PATCH(
   const auth = await requireRole(["ADMIN", "SUPERVISOR"]);
   if (!auth.ok) return auth.res;
   const data = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!data.success) return NextResponse.json({ error: "Choose accept or reject and enter a valid note." }, { status: 400 });
+  if (!data.success || (data.success && data.data.action === "ADJUST" && !data.data.items?.length)) return NextResponse.json({ error: "Choose a review action and valid stock quantities." }, { status: 400 });
   const actorId = await getActorId();
   const { id: shopId, receiptId } = await params;
   if (!actorId) return NextResponse.json({ error: "Unable to identify reviewer" }, { status: 401 });
@@ -45,7 +46,27 @@ export async function PATCH(
       });
       if (!deducted.length) throw new Error("There is no deducted stock to review for this receipt.");
       const deductedByProduct = new Map(deducted.map((movement) => [movement.productId, movement]));
-      const productIds = Array.from(new Set(data.data.productIds));
+      const productIds = Array.from(new Set(data.data.productIds ?? []));
+      if (data.data.action !== "ADJUST" && !productIds.length) throw new Error("Select at least one deducted product to review.");
+      if (data.data.action === "ADJUST") {
+        const targetByProduct = new Map((data.data.items ?? []).map((item) => [item.productId, item.quantity]));
+        const omittedDeduction = [...deductedByProduct.keys()].find((productId) => !targetByProduct.has(productId));
+        if (omittedDeduction) throw new Error("Keep every deducted product in the correction list, even when its corrected quantity is zero.");
+        const correctionProductIds = [...targetByProduct.keys()];
+        const validProducts = await tx.product.count({ where: { id: { in: correctionProductIds } } });
+        if (validProducts !== correctionProductIds.length) throw new Error("One selected correction product no longer exists in the catalogue.");
+        for (const [productId, quantity] of targetByProduct) {
+          await syncBranchSaleStock(tx, { shopId, productId, quantity, reference: `KIT-RECEIPT:${receiptId}`, actorId });
+        }
+        return tx.branchReceiptStockReview.create({
+          data: {
+            shopId, receiptId, attendantId: receipt.order.attendantId ?? receipt.issuedById ?? null,
+            status: "ACCEPTED", note: `Admin corrected receipt deduction${data.data.note ? `: ${data.data.note}` : ""}`,
+            reviewedById: actorId,
+            items: { create: correctionProductIds.map((productId) => ({ productId, quantity: targetByProduct.get(productId)!, action: "ACCEPTED" })) },
+          },
+        });
+      }
       const invalidProduct = productIds.find((productId) => !deductedByProduct.has(productId));
       if (invalidProduct) throw new Error("One selected product was not deducted against this receipt.");
       const alreadyReviewed = new Set(existing?.items.map((item) => item.productId) ?? []);

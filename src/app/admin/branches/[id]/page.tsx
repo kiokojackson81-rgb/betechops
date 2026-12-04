@@ -134,7 +134,7 @@ export default async function BranchWorkspacePage({
     }),
   ]);
   const receiptAllocationMovements = await prisma.branchStockMovement.findMany({
-    where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } },
+    where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } },
     select: { productId: true, quantityDelta: true, reference: true, product: { select: { name: true } } },
     take: 5000,
   });
@@ -295,7 +295,7 @@ export default async function BranchWorkspacePage({
           <p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-rose-200"><strong>{reconciliation.review}</strong> receipts have a quantity or item mismatch</p>
         </div>
         {approvedLossSummary.units > 0 ? <p className="mt-3 text-sm text-rose-200">Approved loss, damage, exchange and fault requests have removed <strong>{approvedLossSummary.units}</strong> units at an estimated cost of <strong>KES {approvedLossSummary.value.toLocaleString()}</strong>. This is separated from sales margin for review.</p> : null}
-        <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} />
+        <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} />
       </section>
       <BranchInventoryPanel
         branchId={branch.id}

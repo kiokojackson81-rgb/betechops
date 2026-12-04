@@ -15,10 +15,14 @@ type Check = {
   review?: { status: string; note: string | null; acknowledgedAt: Date | string | null; items: Array<{ productId: string; action: string }> } | null;
 };
 
-export default function ReceiptStockReviewPanel({ branchId, checks }: { branchId: string; checks: Check[] }) {
+type Product = { id: string; name: string; sku: string };
+
+export default function ReceiptStockReviewPanel({ branchId, checks, products }: { branchId: string; checks: Check[]; products: Product[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [selectedProducts, setSelectedProducts] = useState<Record<string, string[]>>({});
+  const [correctingId, setCorrectingId] = useState<string | null>(null);
+  const [correctionItems, setCorrectionItems] = useState<Record<string, Array<{ productId: string; quantity: string }>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -52,6 +56,26 @@ export default function ReceiptStockReviewPanel({ branchId, checks }: { branchId
     }
   }
 
+  function openCorrection(check: Check) {
+    setCorrectingId(check.id);
+    setCorrectionItems((current) => current[check.id] ? current : ({ ...current, [check.id]: check.allocatedProductItems.map((item) => ({ productId: item.productId, quantity: String(item.quantity) })) }));
+  }
+  async function saveCorrection(check: Check) {
+    const items = (correctionItems[check.id] ?? []).map((item) => ({ productId: item.productId, quantity: Number(item.quantity) }));
+    if (!items.length || items.some((item) => !item.productId || !Number.isInteger(item.quantity) || item.quantity < 0)) { setMessage("Enter a whole corrected quantity of zero or more for every stock item."); return; }
+    const note = notes[check.id]?.trim() || "";
+    if (note.length < 5) { setMessage("Explain why the stock deduction was corrected."); return; }
+    setBusyId(check.id); setMessage(null);
+    try {
+      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/receipt-stock-reviews/${encodeURIComponent(check.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ADJUST", items, note }) });
+      const responseBody = await response.text();
+      const payload = responseBody ? (() => { try { return JSON.parse(responseBody) as { error?: string }; } catch { return null; } })() : null;
+      if (!response.ok) throw new Error(payload?.error || `Could not correct stock deduction (HTTP ${response.status}).`);
+      window.location.reload();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not correct stock deduction"); }
+    finally { setBusyId(null); }
+  }
+
   const outstanding = checks.filter((check) => check.status !== "MATCHED");
   if (!outstanding.length) return <p className="mt-4 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">All recorded branch receipts are matched to the stock deducted.</p>;
   return <div className="mt-4 space-y-3">
@@ -76,7 +100,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks }: { branchId
         {isOpen ? <div className="mt-3 grid gap-3 rounded-lg border border-white/10 bg-slate-900 p-3 md:grid-cols-2">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Printed receipt · {check.expectedUnits} units</p><p className="mt-1 text-sm text-white">{check.expectedItems}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Stock deducted · {check.allocatedUnits} units</p><p className="mt-1 text-sm text-white">{check.allocatedItems}</p></div>
-          {!completed && check.status === "REVIEW" ? <div className="md:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Select deducted products to review</p><div className="mt-2 space-y-2">{check.allocatedProductItems.map((item) => { const reviewed = reviewedProductIds.has(item.productId); const checked = selectedForCheck.includes(item.productId); return <label key={item.productId} className={`flex items-center justify-between gap-3 rounded-lg border p-2 text-sm ${reviewed ? "border-white/5 bg-slate-950/40 text-slate-500" : "border-white/15 bg-slate-950"}`}><span><input type="checkbox" disabled={reviewed} checked={reviewed || checked} onChange={() => setSelectedProducts((current) => ({ ...current, [check.id]: checked ? selectedForCheck.filter((id) => id !== item.productId) : [...selectedForCheck, item.productId] }))} className="mr-2" />{item.name}</span><span>{item.quantity} deducted {reviewed ? "· already reviewed" : ""}</span></label>; })}</div><label className="mt-3 block"><span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Reason if returning stock</span><textarea value={notes[check.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [check.id]: event.target.value }))} placeholder="Explain the wrong item or quantity. Staff will see this message." className="mt-1 min-h-20 w-full rounded-lg border border-white/15 bg-slate-950 p-2 text-sm" /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busyId === check.id || !selectedForCheck.length} onClick={() => void review(check, "ACCEPT", selectedForCheck)} className="rounded-lg bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Accept selected deduction</button><button type="button" disabled={busyId === check.id || !selectedForCheck.length} onClick={() => void review(check, "REJECT", selectedForCheck)} className="rounded-lg border border-rose-400/50 px-3 py-2 text-sm font-semibold text-rose-200 disabled:opacity-50">Reject selected & return stock</button></div></div> : null}
+          {!completed && check.status === "REVIEW" ? <div className="md:col-span-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Select deducted products to review</p><div className="mt-2 space-y-2">{check.allocatedProductItems.map((item) => { const reviewed = reviewedProductIds.has(item.productId); const checked = selectedForCheck.includes(item.productId); return <label key={item.productId} className={`flex items-center justify-between gap-3 rounded-lg border p-2 text-sm ${reviewed ? "border-white/5 bg-slate-950/40 text-slate-500" : "border-white/15 bg-slate-950"}`}><span><input type="checkbox" disabled={reviewed} checked={reviewed || checked} onChange={() => setSelectedProducts((current) => ({ ...current, [check.id]: checked ? selectedForCheck.filter((id) => id !== item.productId) : [...selectedForCheck, item.productId] }))} className="mr-2" />{item.name}</span><span>{item.quantity} deducted {reviewed ? "· already reviewed" : ""}</span></label>; })}</div><label className="mt-3 block"><span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Reason for return or correction</span><textarea value={notes[check.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [check.id]: event.target.value }))} placeholder="Explain the wrong item or quantity. Staff will see this message." className="mt-1 min-h-20 w-full rounded-lg border border-white/15 bg-slate-950 p-2 text-sm" /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busyId === check.id || !selectedForCheck.length} onClick={() => void review(check, "ACCEPT", selectedForCheck)} className="rounded-lg bg-emerald-400 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Accept selected deduction</button><button type="button" disabled={busyId === check.id || !selectedForCheck.length} onClick={() => void review(check, "REJECT", selectedForCheck)} className="rounded-lg border border-rose-400/50 px-3 py-2 text-sm font-semibold text-rose-200 disabled:opacity-50">Reject selected & return stock</button><button type="button" disabled={busyId === check.id} onClick={() => openCorrection(check)} className="rounded-lg border border-amber-300/50 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50">Adjust quantities / add missing stock</button></div>{correctingId === check.id ? <div className="mt-4 space-y-2 rounded-xl border border-amber-300/30 bg-amber-300/5 p-3"><p className="text-sm font-semibold text-amber-100">Correct this receipt deduction</p>{(correctionItems[check.id] ?? []).map((item, index) => <div key={`${item.productId}-${index}`} className="grid gap-2 sm:grid-cols-[1fr_120px]"><select value={item.productId} onChange={(event) => setCorrectionItems((current) => ({ ...current, [check.id]: (current[check.id] ?? []).map((row, rowIndex) => rowIndex === index ? { ...row, productId: event.target.value } : row) }))} className="rounded-lg border border-white/15 bg-slate-950 p-2"><option value="">Select stock product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select><input type="number" min="0" value={item.quantity} onChange={(event) => setCorrectionItems((current) => ({ ...current, [check.id]: (current[check.id] ?? []).map((row, rowIndex) => rowIndex === index ? { ...row, quantity: event.target.value } : row) }))} className="rounded-lg border border-white/15 bg-slate-950 p-2" /></div>)}<p className="text-xs text-slate-400">Set a wrong product to 0. To add a missing stock product, select it below and enter its quantity.</p><button type="button" onClick={() => setCorrectionItems((current) => ({ ...current, [check.id]: [...(current[check.id] ?? []), { productId: "", quantity: "1" }] }))} className="rounded-lg border border-cyan-400/40 px-3 py-2 text-sm text-cyan-200">+ Add missing stock item</button><button type="button" disabled={busyId === check.id} onClick={() => void saveCorrection(check)} className="ml-2 rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Save corrected deduction</button></div> : null}</div> : null}
         </div> : null}
       </article>;
     })}
