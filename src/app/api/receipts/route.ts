@@ -1387,7 +1387,15 @@ export async function POST(req: NextRequest) {
     if (subtotal > 0 && discount > subtotal * 0.2) {
       return NextResponse.json({ ok: false, error: "Discounts above 20% require admin approval." }, { status: 403 });
     }
-    const selectedProductIds = Array.from(new Set(items.map((item: any) => typeof item?.productId === "string" ? item.productId.trim() : "").filter(Boolean)));
+    const selectedProductIds: string[] = Array.from(
+      new Set<string>(
+        items
+          .map((item: any): string =>
+            typeof item?.productId === "string" ? item.productId.trim() : "",
+          )
+          .filter((productId): productId is string => Boolean(productId)),
+      ),
+    );
     if (selectedProductIds.length) {
       const cataloguePrices = await prisma.product.findMany({
         where: { id: { in: selectedProductIds } },
