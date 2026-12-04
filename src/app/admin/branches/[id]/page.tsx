@@ -176,6 +176,11 @@ export default async function BranchWorkspacePage({
     const allocated = allocationByReceipt.get(receipt.id);
     const allocatedItems = allocated ?? new Map<string, { quantity: number; name: string }>();
     const matched = Boolean(allocated) && allocatedItems.size === expected.size && [...expected].every(([productId, item]) => allocatedItems.get(productId)?.quantity === item.quantity);
+    const status: "WAITING" | "MATCHED" | "REVIEW" = !allocated
+      ? "WAITING"
+      : matched
+        ? "MATCHED"
+        : "REVIEW";
     return {
       id: receipt.id,
       number: receipt.receiptNumber ?? receipt.order.orderNumber,
@@ -186,7 +191,7 @@ export default async function BranchWorkspacePage({
       expectedItems: [...expected.values()].map((item) => `${item.name} × ${item.quantity}`).join(", "),
       allocatedItems: allocated ? [...allocatedItems.values()].map((item) => `${item.name} × ${item.quantity}`).join(", ") : "No stock deduction yet",
       allocatedProductItems: allocated ? [...allocated.entries()].map(([productId, item]) => ({ productId, name: item.name, quantity: item.quantity })) : [],
-      status: !allocated ? "WAITING" : matched ? "MATCHED" : "REVIEW" as const,
+      status,
       review: receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null,
     };
   });
