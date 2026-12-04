@@ -78,7 +78,21 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
 
   const outstanding = checks.filter((check) => check.status !== "MATCHED");
   if (!outstanding.length) return <p className="mt-4 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">All recorded branch receipts are matched to the stock deducted.</p>;
-  return <div className="mt-4 space-y-3">
+  return <div className="receipt-stock-review-panel mt-4 min-w-0 space-y-3 overflow-x-hidden">
+    <style>{`
+      .receipt-stock-review-panel .grid { min-width: 0; }
+      .receipt-stock-review-panel select,
+      .receipt-stock-review-panel input,
+      .receipt-stock-review-panel textarea { min-width: 0; max-width: 100%; }
+      .receipt-stock-review-panel .grid:has(select) {
+        grid-template-columns: minmax(0, 1fr) 7.5rem !important;
+      }
+      @media (max-width: 640px) {
+        .receipt-stock-review-panel .grid:has(select) {
+          grid-template-columns: minmax(0, 1fr) 6rem !important;
+        }
+      }
+    `}</style>
     {message ? <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{message}</p> : null}
     {outstanding.slice(0, 20).map((check) => {
       const isOpen = openId === check.id;
