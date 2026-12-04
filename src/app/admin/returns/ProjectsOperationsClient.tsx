@@ -140,6 +140,26 @@ type SummaryCardFilter = {
 type AssignmentModalState =
   { type: "staff"; rowId: string } | { type: "external"; rowId: string } | null;
 
+type CancellationModalState = { rowId: string } | null;
+
+const CANCELLATION_REASONS = [
+  ["CUSTOMER_CHANGED_MIND", "Customer changed their mind"],
+  ["DUPLICATE_ORDER", "Duplicate project / order"],
+  ["ORDER_DETAILS_ERROR", "Incorrect customer or project details"],
+  ["PRICING_ERROR", "Quotation or pricing error"],
+  ["OUT_OF_STOCK", "Required item is out of stock"],
+  ["SUPPLIER_UNAVAILABLE", "Supplier or product unavailable"],
+  ["PAYMENT_FAILED", "Payment failed"],
+  ["PAYMENT_NOT_COMPLETED", "Customer did not complete payment"],
+  ["DELIVERY_NOT_AVAILABLE", "Installation or delivery is not available"],
+  ["CUSTOMER_UNREACHABLE", "Customer is unreachable"],
+  ["ORDER_REPLACED", "Replaced by another project / order"],
+  ["SUSPECTED_FRAUD", "Suspected fraud or invalid order"],
+  ["TEST_OR_TRAINING", "Test or training record"],
+  ["OTHER", "Other reason"],
+] as const;
+type CancellationReasonCode = (typeof CANCELLATION_REASONS)[number][0];
+
 const PROJECT_COMPLETION_COMMISSION = 2000;
 
 const formatCurrency = (value: number | string | null | undefined) => {
@@ -374,12 +394,14 @@ function toggleValue(values: string[], value: string) {
 function ModalShell({
   title,
   description,
+  eyebrow = "Project workflow",
   children,
   onClose,
   footer,
 }: {
   title: string;
   description: string;
+  eyebrow?: string;
   children: React.ReactNode;
   onClose: () => void;
   footer?: React.ReactNode;
@@ -390,7 +412,7 @@ function ModalShell({
         <div className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
           <div>
             <div className="text-[11px] uppercase tracking-[0.32em] text-cyan-300">
-              Project Assignment
+              {eyebrow}
             </div>
             <h3 className="mt-2 text-xl font-semibold text-white">{title}</h3>
             <p className="mt-1 text-sm text-slate-400">{description}</p>
@@ -447,6 +469,9 @@ export default function ProjectsOperationsClient({
   const [assignmentModal, setAssignmentModal] =
     useState<AssignmentModalState>(null);
   const [assignmentSearch, setAssignmentSearch] = useState("");
+  const [cancellationModal, setCancellationModal] = useState<CancellationModalState>(null);
+  const [cancellationReasonCode, setCancellationReasonCode] = useState<CancellationReasonCode>("CUSTOMER_CHANGED_MIND");
+  const [cancellationReason, setCancellationReason] = useState("");
   const [balancePrompts, setBalancePrompts] = useState<
     Record<string, ProjectBalancePromptState>
   >({});
@@ -944,13 +969,11 @@ export default function ProjectsOperationsClient({
     }
   };
 
-  const cancelProject = async (row: ProjectRow) => {
-    const reference = row.orderRef || row.customerName || "this project";
-    const reason = window.prompt(
-      `Cancel ${reference}? Enter an optional cancellation reason, then press OK.`,
-      "",
-    );
-    if (reason === null) return;
+  const cancelProject = async (row: ProjectRow, reasonCode: CancellationReasonCode, reason: string) => {
+    if (reasonCode === "OTHER" && reason.trim().length < 3) {
+      showToast("Enter a clear cancellation reason.", "error");
+      return;
+    }
 
     setSavingId(row.id);
     try {
@@ -958,13 +981,16 @@ export default function ProjectsOperationsClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ reason: reason.trim() || undefined }),
+        body: JSON.stringify({ reasonCode, reason: reason.trim() || undefined }),
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(payload?.error || "Failed to cancel project");
       }
       showToast("Project cancelled and linked calculations reversed", "success");
+      setCancellationModal(null);
+      setCancellationReason("");
+      setCancellationReasonCode("CUSTOMER_CHANGED_MIND");
       await load();
     } catch (error) {
       showToast(
@@ -1228,6 +1254,9 @@ export default function ProjectsOperationsClient({
     : null;
   const modalEditor = modalRow
     ? (editors[modalRow.id] ?? makeEditor(modalRow))
+    : null;
+  const cancellationRow = cancellationModal
+    ? (rows.find((row) => row.id === cancellationModal.rowId) ?? null)
     : null;
   const assignmentOptions = useMemo(() => {
     const term = assignmentSearch.trim().toLowerCase();
@@ -1924,7 +1953,11 @@ export default function ProjectsOperationsClient({
                                     row.projectStage !== "CANCELLED" ? (
                                       <button
                                         type="button"
-                                        onClick={() => void cancelProject(row)}
+                                        onClick={() => {
+                                          setCancellationModal({ rowId: row.id });
+                                          setCancellationReasonCode("CUSTOMER_CHANGED_MIND");
+                                          setCancellationReason("");
+                                        }}
                                         disabled={isSaving}
                                         className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-100 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
                                         title="Cancelling reverses the linked receipt calculations and returns allocated stock. Completed projects are locked."
@@ -2478,6 +2511,33 @@ export default function ProjectsOperationsClient({
           </table>
         </div>
       </section>
+
+      {cancellationModal && cancellationRow ? (
+        <ModalShell
+          eyebrow="Project cancellation"
+          title="Cancel project"
+          description={`Choose why ${cancellationRow.orderRef || cancellationRow.customerName || "this project"} is being cancelled. This reverses linked calculations and returns any allocated branch stock.`}
+          onClose={() => setCancellationModal(null)}
+          footer={
+            <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => setCancellationModal(null)} disabled={savingId === cancellationRow.id} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">Keep project</button>
+              <button type="button" onClick={() => void cancelProject(cancellationRow, cancellationReasonCode, cancellationReason)} disabled={savingId === cancellationRow.id || (cancellationReasonCode === "OTHER" && cancellationReason.trim().length < 3)} className="rounded-2xl border border-rose-500/35 bg-rose-500/15 px-4 py-3 text-sm font-semibold text-rose-100 hover:bg-rose-500/25 disabled:opacity-50">{savingId === cancellationRow.id ? "Cancelling..." : "Cancel project"}</button>
+            </div>
+          }
+        >
+          <label className="block text-sm font-semibold text-slate-200">
+            Cancellation reason
+            <select value={cancellationReasonCode} onChange={(event) => setCancellationReasonCode(event.target.value as CancellationReasonCode)} className="mt-2 w-full rounded-2xl border border-white/10 bg-[#08111d] px-4 py-3 text-white outline-none">
+              {CANCELLATION_REASONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+          <label className="mt-4 block text-sm font-semibold text-slate-200">
+            {cancellationReasonCode === "OTHER" ? "Explain the reason" : "Additional details (optional)"}
+            <textarea value={cancellationReason} onChange={(event) => setCancellationReason(event.target.value)} rows={3} maxLength={500} placeholder={cancellationReasonCode === "OTHER" ? "Enter the cancellation reason" : "Add useful context for the audit trail"} className="mt-2 w-full rounded-2xl border border-white/10 bg-[#08111d] px-4 py-3 text-white outline-none placeholder:text-slate-500" />
+          </label>
+          <p className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-sm text-amber-100">This cannot be undone. Completed projects remain locked and cannot be cancelled.</p>
+        </ModalShell>
+      ) : null}
 
       {assignmentModal && modalRow && modalEditor ? (
         <ModalShell
