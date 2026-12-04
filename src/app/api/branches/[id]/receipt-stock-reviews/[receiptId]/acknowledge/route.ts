@@ -4,12 +4,15 @@ import { prisma } from "@/lib/prisma";
 
 export async function PATCH(
   req: Request,
-  { params }: { params: Promise<{ id: string; reviewId: string }> },
+  { params }: { params: Promise<{ id: string; receiptId: string }> },
 ) {
   const auth = await requireRole(["ATTENDANT", "SUPERVISOR", "ADMIN"]);
   if (!auth.ok) return auth.res;
   const actorId = await getActorId();
-  const { id: shopId, reviewId } = await params;
+  // The URL remains /receipt-stock-reviews/:reviewId/acknowledge. The parent
+  // segment deliberately shares its name with the review route so Next.js has
+  // one unambiguous dynamic segment at this path level.
+  const { id: shopId, receiptId: reviewId } = await params;
   if (!actorId) return NextResponse.json({ error: "Unable to identify staff member" }, { status: 401 });
   const review = await prisma.branchReceiptStockReview.findFirst({
     where: {

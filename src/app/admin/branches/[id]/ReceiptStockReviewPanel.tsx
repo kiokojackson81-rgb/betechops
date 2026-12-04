@@ -41,8 +41,9 @@ export default function ReceiptStockReviewPanel({ branchId, checks }: { branchId
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, note, productIds }),
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Could not complete stock review");
+      const responseBody = await response.text();
+      const payload = responseBody ? (() => { try { return JSON.parse(responseBody) as { error?: string }; } catch { return null; } })() : null;
+      if (!response.ok) throw new Error(payload?.error || `Could not complete stock review (HTTP ${response.status}).`);
       window.location.reload();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not complete stock review");

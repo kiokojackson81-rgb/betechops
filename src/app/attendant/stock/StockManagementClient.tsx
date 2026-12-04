@@ -206,8 +206,9 @@ export default function StockManagementClient({
     setBusy(true);
     try {
       const response = await fetch(`/api/branches/${branch.id}/receipt-stock-reviews/${reviewId}/acknowledge${suffix}`, { method: "PATCH" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not acknowledge returned stock");
+      const responseBody = await response.text();
+      const data = responseBody ? (() => { try { return JSON.parse(responseBody) as { error?: string }; } catch { return null; } })() : null;
+      if (!response.ok) throw new Error(data?.error || `Could not acknowledge returned stock (HTTP ${response.status}).`);
       setMessage("Stock correction acknowledged. The returned quantity is now available in branch stock.");
       window.setTimeout(() => window.location.reload(), 250);
     } catch (error) {
