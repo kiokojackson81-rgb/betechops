@@ -176,9 +176,13 @@ export default async function BranchWorkspacePage({
     const allocated = allocationByReceipt.get(receipt.id);
     const allocatedItems = allocated ?? new Map<string, { quantity: number; name: string }>();
     const matched = Boolean(allocated) && allocatedItems.size === expected.size && [...expected].every(([productId, item]) => allocatedItems.get(productId)?.quantity === item.quantity);
+    const review = receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null;
+    // An accepted review is a final administrator decision. The receipt should
+    // leave the action queue even where the original catalogue lines differ.
+    const reviewClosed = review?.status === "ACCEPTED" && review.items.length >= allocatedItems.size;
     const status: "WAITING" | "MATCHED" | "REVIEW" = !allocated
       ? "WAITING"
-      : matched
+      : matched || reviewClosed
         ? "MATCHED"
         : "REVIEW";
     return {
@@ -192,7 +196,7 @@ export default async function BranchWorkspacePage({
       allocatedItems: allocated ? [...allocatedItems.values()].map((item) => `${item.name} × ${item.quantity}`).join(", ") : "No stock deduction yet",
       allocatedProductItems: allocated ? [...allocated.entries()].map(([productId, item]) => ({ productId, name: item.name, quantity: item.quantity })) : [],
       status,
-      review: receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null,
+      review,
     };
   });
   const reconciliation = {
@@ -290,7 +294,7 @@ export default async function BranchWorkspacePage({
           ].map(([label, value, color]) => <div key={label} className="rounded-2xl bg-slate-950/80 p-4"><p className="text-xs uppercase tracking-wide text-slate-400">{label}</p><p className={`mt-2 text-xl font-semibold ${color}`}>{value}</p></div>)}
         </div>
         <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
-          <p className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-emerald-200"><strong>{reconciliation.matched}</strong> receipts fully matched to stock deduction</p>
+          <p className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-emerald-200"><strong>{reconciliation.matched}</strong> receipts closed or fully matched to stock deduction</p>
           <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-amber-200"><strong>{reconciliation.waiting}</strong> receipts waiting for approved stock deduction</p>
           <p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-rose-200"><strong>{reconciliation.review}</strong> receipts have a quantity or item mismatch</p>
         </div>
