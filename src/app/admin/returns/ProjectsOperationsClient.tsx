@@ -1920,13 +1920,14 @@ export default function ProjectsOperationsClient({
                                     >
                                       Start Progress
                                     </button>
-                                    {!isTechnicalScope &&
-                                    row.projectStage === "PROJECT_SCHEDULED" ? (
+                                    {row.projectStage !== "COMPLETED_POSTED" &&
+                                    row.projectStage !== "CANCELLED" ? (
                                       <button
                                         type="button"
                                         onClick={() => void cancelProject(row)}
                                         disabled={isSaving}
                                         className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-100 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                                        title="Cancelling reverses the linked receipt calculations and returns allocated stock. Completed projects are locked."
                                       >
                                         {isSaving ? "Cancelling..." : "Cancel Project"}
                                       </button>

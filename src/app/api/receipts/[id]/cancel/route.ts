@@ -97,6 +97,11 @@ export async function POST(request: NextRequest, context: ParamsContext) {
   const isProjectReceipt =
     Boolean(existingProjectFlow) ||
     String(baseData.customerType || "").trim().toLowerCase() === "project";
+  if (isProjectReceipt && existingProjectFlow?.stage === "COMPLETED_POSTED")
+    return NextResponse.json(
+      { error: "Completed projects are locked and cannot be cancelled." },
+      { status: 409 },
+    );
   const cancelledAt = new Date().toISOString();
   const cancelledProjectFlow = isProjectReceipt
     ? {
