@@ -803,16 +803,23 @@ async function lockLppOrThrow(db: DbClient, lipaPolePoleId: string) {
 
 async function nextLppReference(db: DbClient, now = new Date()) {
   const year = now.getUTCFullYear();
-  const start = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
-  const end = new Date(Date.UTC(year + 1, 0, 1, 0, 0, 0, 0));
+  const prefix = `LPP-${year}-`;
+  const referencePattern = `^${prefix}(\\d+)$`;
 
-  const rows = await db.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
-    SELECT COUNT(*)::bigint AS count
-    FROM "LipaPolePole"
-    WHERE "createdAt" >= ${start} AND "createdAt" < ${end}
+  // Count-based numbering breaks after data imports or deleted records: a
+  // lower count can recreate a reference that already exists. Serialize new
+  // references for the year, then advance from the largest existing suffix.
+  // The lock lasts only for this database transaction.
+  await db.$executeRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(hashtext(${`lpp-reference-${year}`}))
   `);
-  const count = Number(rows[0]?.count ?? 0);
-  return generateLppReference({ date: now, sequence: count + 1 });
+  const rows = await db.$queryRaw<Array<{ sequence: bigint | number }>>(Prisma.sql`
+    SELECT COALESCE(MAX((regexp_match("reference", ${referencePattern}))[1]::bigint), 0)::bigint AS sequence
+    FROM "LipaPolePole"
+    WHERE "reference" ~ ${referencePattern}
+  `);
+  const sequence = Number(rows[0]?.sequence ?? 0);
+  return generateLppReference({ date: now, sequence: sequence + 1 });
 }
 
 async function getEligibleCustomerServiceAgents(
