@@ -103,7 +103,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
       return <article key={check.id} className="rounded-xl border border-white/10 bg-slate-950/70 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="font-semibold text-white">{check.number}</p>
+            <a href={`/receipts/${encodeURIComponent(check.id)}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-cyan-100 underline decoration-cyan-400/50 underline-offset-4 hover:text-cyan-300" title="Open receipt in a new tab">{check.number}</a>
             <p className="text-sm text-slate-400">{check.customer}</p>
           </div>
           <div className="flex flex-wrap gap-2">
