@@ -71,18 +71,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
   if (!receipt) return NextResponse.json({ error: "This receipt is not available for your branch account" }, { status: 404 });
   const grouped = Object.values(parsed.data.items.reduce<Record<string, { productId: string; quantity: number }>>((all, item) => { all[item.productId] = { productId: item.productId, quantity: (all[item.productId]?.quantity ?? 0) + item.quantity }; return all; }, {}));
-  const receiptItems = Object.values(receipt.order.items.reduce<Record<string, { productId: string; quantity: number }>>((all, item) => {
-    all[item.productId] = { productId: item.productId, quantity: (all[item.productId]?.quantity ?? 0) + item.quantity };
-    return all;
-  }, {}));
-  const expectedByProduct = new Map(receiptItems.map((item) => [item.productId, item.quantity]));
+  const receiptQuantities = receipt.order.items.map((item) => item.quantity).sort((a, b) => a - b);
+  const selectedQuantities = parsed.data.items.map((item) => item.quantity).sort((a, b) => a - b);
+  // The receipt fixes the number of lines and quantities. Attendants may
+  // substitute only an available branch product when the receipt product is
+  // wrong or not stocked; the admin reconciliation trail records the mismatch.
   const allocationMatchesReceipt =
-    grouped.length === receiptItems.length &&
-    grouped.every((item) => expectedByProduct.get(item.productId) === item.quantity);
+    parsed.data.items.length === receipt.order.items.length &&
+    receiptQuantities.every((quantity, index) => selectedQuantities[index] === quantity);
   if (!allocationMatchesReceipt) {
     return NextResponse.json(
       {
-        error: "Stock deduction must exactly match the product and quantity printed on this receipt. Do not add, replace, or increase items. If this is a kit, ask an admin to configure its approved components.",
+        error: "Stock quantities must exactly match the printed receipt. You may select only available branch stock to replace a wrong receipt product.",
       },
       { status: 409 },
     );
@@ -91,6 +91,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     await prisma.$transaction(async tx => {
       const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}` }, select: { id: true } });
       if (alreadyAllocated) throw new Error("This receipt has already been allocated to branch stock.");
+      const stockRows = await tx.branchInventory.findMany({
+        where: { shopId, productId: { in: grouped.map((item) => item.productId) } },
+        select: { productId: true, quantity: true },
+      });
+      const availableByProduct = new Map(stockRows.map((row) => [row.productId, row.quantity]));
+      const unavailable = grouped.find((item) => (availableByProduct.get(item.productId) ?? 0) < item.quantity);
+      if (unavailable) throw new Error("The selected stock product is unavailable or does not have enough quantity. Choose an available product and try again.");
       for (const item of grouped) await syncBranchSaleStock(tx, { shopId, productId: item.productId, quantity: item.quantity, reference: `KIT-RECEIPT:${receipt.id}`, actorId: gate.actorId });
     });
     return NextResponse.json({ ok: true, receiptId: receipt.id, reference: receipt.receiptNumber ?? receipt.order.orderNumber });

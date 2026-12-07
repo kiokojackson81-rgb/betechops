@@ -66,6 +66,9 @@ export default function StockManagementClient({
     ? `?impersonateId=${encodeURIComponent(params.get("impersonateId")!)}`
     : "";
   const outOfStockInventory = inventory.filter((row) => row.quantity <= 0);
+  const availableStockProducts = products.filter(
+    (product) => Number(product.available ?? 0) > 0,
+  );
   const initialRestockProductId =
     outOfStockInventory[0]?.product.id ?? inventory[0]?.product.id ?? "";
   const [receiptId, setReceiptId] = useState("");
@@ -143,7 +146,14 @@ export default function StockManagementClient({
     const receipt = receipts.find((item) => item.id === nextReceiptId);
     setLines(
       receipt?.order.items.length
-        ? receipt.order.items.map((item) => ({ productId: item.productId, quantity: String(item.quantity) }))
+        ? receipt.order.items.map((item) => ({
+            // Use the receipt product when it is stocked; otherwise require the
+            // attendant to select the actual available branch product.
+            productId: availableStockProducts.some((product) => product.id === item.productId)
+              ? item.productId
+              : "",
+            quantity: String(item.quantity),
+          }))
         : [{ productId: "", quantity: "1" }],
     );
   };
@@ -395,9 +405,23 @@ export default function StockManagementClient({
         <div className="mt-3 space-y-2">
           {lines.map((line, i) => (
             <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px]">
-              <div className="rounded-xl border border-white/15 bg-slate-950 p-3">
-                {selectedReceipt?.order.items.find((item) => item.productId === line.productId)?.product.name ?? "Select a receipt first"}
-              </div>
+              <label className="rounded-xl border border-white/15 bg-slate-950 p-3">
+                <span className="mb-1 block text-xs text-slate-400">Receipt item: {selectedReceipt?.order.items[i]?.product.name ?? "Select a receipt first"}</span>
+                <select
+                  value={line.productId}
+                  onChange={(event) => setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, productId: event.target.value } : currentLine))}
+                  disabled={!selectedReceipt}
+                  className="w-full bg-transparent text-white outline-none disabled:text-slate-500"
+                  aria-label="Stock product to deduct"
+                >
+                  <option value="">Select available branch stock</option>
+                  {availableStockProducts.map((product) => (
+                    <option key={product.id} value={product.id}>
+                      {product.name} — {product.available} in stock
+                    </option>
+                  ))}
+                </select>
+              </label>
               <input
                 type="number"
                 value={line.quantity}
@@ -408,7 +432,7 @@ export default function StockManagementClient({
             </div>
           ))}
         </div>
-        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Items and quantities are locked to the printed receipt. Contact an admin before correcting a receipt.</p> : null}
+        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. Quantities stay locked to the printed receipt, but choose the actual stocked product if the receipt product was selected incorrectly.</p> : null}
         <div className="mt-3 flex gap-3">
           <button
             disabled={busy || !receiptId || !lines.length}
