@@ -412,11 +412,12 @@ export default function StockManagementClient({
                   onChange={(event) => setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, productId: event.target.value } : currentLine))}
                   disabled={!selectedReceipt}
                   className="w-full bg-transparent text-white outline-none disabled:text-slate-500"
+                  style={{ colorScheme: "dark" }}
                   aria-label="Stock product to deduct"
                 >
-                  <option value="">Select available branch stock</option>
+                  <option value="" className="bg-slate-950 text-white">Select available branch stock</option>
                   {availableStockProducts.map((product) => (
-                    <option key={product.id} value={product.id}>
+                    <option key={product.id} value={product.id} className="bg-slate-950 text-white">
                       {product.name} — {product.available} in stock
                     </option>
                   ))}
