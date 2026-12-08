@@ -411,6 +411,7 @@ export default function StockManagementClient({
             </option>
           ))}
         </select>
+        {selectedReceipt ? <a href={`/receipts/${encodeURIComponent(selectedReceipt.id)}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-semibold text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-400/10">Open this receipt</a> : null}
         {receiptError ? <p role="alert" className="mt-2 text-sm font-medium text-rose-300">{receiptError}</p> : null}
         <div className="mt-3 space-y-2">
           {lines.map((line, i) => (
