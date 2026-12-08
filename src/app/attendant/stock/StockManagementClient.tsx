@@ -74,6 +74,7 @@ export default function StockManagementClient({
   const [receiptId, setReceiptId] = useState("");
   const [receiptError, setReceiptError] = useState("");
   const [lines, setLines] = useState<Line[]>([{ productId: "", quantity: "1" }]);
+  const [stockSearches, setStockSearches] = useState<Record<number, string>>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<StockSection>(
@@ -162,6 +163,14 @@ export default function StockManagementClient({
             quantity: String(item.quantity),
           }))
         : [{ productId: "", quantity: "1" }],
+    );
+    setStockSearches(
+      Object.fromEntries(
+        sourceLines.map((item, index) => {
+          const product = availableStockProducts.find((candidate) => candidate.id === item.productId);
+          return [index, product ? `${product.name} — ${product.available} in stock` : ""];
+        }),
+      ),
     );
   };
   async function action(id: string, action: string, reason?: string) {
@@ -408,21 +417,29 @@ export default function StockManagementClient({
             <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px_auto]">
               <label className="rounded-xl border border-white/15 bg-slate-950 p-3">
                 <span className="mb-1 block text-xs text-slate-400">Receipt item: {selectedCorrectionReview ? "Returned stock line — choose the correct replacement" : selectedReceipt?.order.items[i]?.product.name ?? "Select a receipt first"}</span>
-                <select
-                  value={line.productId}
-                  onChange={(event) => setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, productId: event.target.value } : currentLine))}
+                <input
+                  value={stockSearches[i] ?? ""}
                   disabled={!selectedReceipt}
-                  className="w-full bg-transparent text-white outline-none disabled:text-slate-500"
-                  style={{ colorScheme: "dark" }}
-                  aria-label="Stock product to deduct"
-                >
-                  <option value="" className="bg-slate-950 text-white">Select available branch stock</option>
-                  {availableStockProducts.map((product) => (
-                    <option key={product.id} value={product.id} className="bg-slate-950 text-white">
-                      {product.name} — {product.available} in stock
-                    </option>
+                  onChange={(event) => {
+                    const query = event.target.value;
+                    setStockSearches((current) => ({ ...current, [i]: query }));
+                    setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, productId: "" } : currentLine));
+                  }}
+                  placeholder="Search available stock by name or SKU"
+                  className="w-full bg-transparent text-white outline-none placeholder:text-slate-500 disabled:text-slate-500"
+                  aria-label="Search stock product to deduct"
+                />
+                {selectedReceipt && (stockSearches[i] ?? "").trim() ? <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-white/10 bg-slate-900 p-1">
+                  {availableStockProducts.filter((product) => `${product.name} ${product.sku}`.toLowerCase().includes((stockSearches[i] ?? "").trim().toLowerCase())).slice(0, 12).map((product) => (
+                    <button key={product.id} type="button" onClick={() => {
+                      setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, productId: product.id } : currentLine));
+                      setStockSearches((current) => ({ ...current, [i]: `${product.name} — ${product.available} in stock` }));
+                    }} className="block w-full rounded px-2 py-2 text-left text-sm text-white hover:bg-cyan-400/15">
+                      {product.name} <span className="text-slate-400">({product.sku}) — {product.available} in stock</span>
+                    </button>
                   ))}
-                </select>
+                  {!availableStockProducts.some((product) => `${product.name} ${product.sku}`.toLowerCase().includes((stockSearches[i] ?? "").trim().toLowerCase())) ? <p className="px-2 py-2 text-sm text-slate-400">No available stock matches this search.</p> : null}
+                </div> : null}
               </label>
               <input
                 type="number"
@@ -441,7 +458,7 @@ export default function StockManagementClient({
         <div className="mt-3 flex gap-3">
           {selectedCorrectionReview ? <button type="button" onClick={() => setLines((current) => [...current, { productId: "", quantity: "1" }])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add stock item</button> : null}
           <button
-            disabled={busy || !receiptId || !lines.length}
+            disabled={busy || !receiptId || !lines.length || lines.some((line) => !line.productId)}
             onClick={() => void allocate()}
             className="rounded-xl bg-rose-400 px-4 py-2 text-slate-950"
           >
