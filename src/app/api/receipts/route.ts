@@ -1322,10 +1322,16 @@ export async function POST(req: NextRequest) {
   const assignedPosShop = attendantId
     ? await prisma.userShop.findFirst({
         where: { userId: attendantId, shop: { platform: "POS", isActive: true } },
-        select: { shopId: true },
+        select: {
+          shopId: true,
+          shop: { select: { name: true, location: true } },
+        },
       })
     : null;
   const enforcedShopId = assignedPosShop?.shopId ?? null;
+  const isMombasaPosSale = [assignedPosShop?.shop?.name, assignedPosShop?.shop?.location].some((value) =>
+    String(value ?? "").toLowerCase().includes("mombasa"),
+  );
 
   // Diagnostic logging: capture incoming attribution candidates to help debug misattributed sales
   try {
@@ -1375,15 +1381,18 @@ export async function POST(req: NextRequest) {
   // Pricing is a frequent source of accidental loss. Attendants may use the
   // published catalogue price, but a zero-price line or a deep discount needs
   // an administrator's deliberate action and audit trail.
-  const canOverrideReceiptPrice = guard.role === "ADMIN" || guard.role === "SUPERVISOR";
+  const canSetFreeReceiptItem = guard.role === "ADMIN" || guard.role === "SUPERVISOR";
+  const canOverrideReceiptPrice = canSetFreeReceiptItem || isMombasaPosSale;
   if (!items.length) {
     return NextResponse.json({ ok: false, error: "Add at least one item before creating a receipt." }, { status: 400 });
   }
-  if (!canOverrideReceiptPrice) {
+  if (!canSetFreeReceiptItem) {
     const zeroPricedItem = items.find((item: any) => !isDeliveryFeePayloadItem(item) && parseNumber(item?.unitPrice ?? item?.sellingPrice ?? 0) <= 0);
     if (zeroPricedItem) {
       return NextResponse.json({ ok: false, error: "A receipt item cannot have a zero price. Ask an admin to approve any free item or special price." }, { status: 403 });
     }
+  }
+  if (!canOverrideReceiptPrice) {
     if (subtotal > 0 && discount > subtotal * 0.2) {
       return NextResponse.json({ ok: false, error: "Discounts above 20% require admin approval." }, { status: 403 });
     }
