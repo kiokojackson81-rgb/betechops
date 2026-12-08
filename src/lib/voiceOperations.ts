@@ -860,6 +860,8 @@ function buildReceiptHref(
   receiptId: string | null | undefined,
   _impersonateId?: string | null,
 ) {
+  // Keep the caller signature consistent with the other customer record links.
+  void _impersonateId;
   return receiptId ? `/receipts/${encodeURIComponent(receiptId)}` : "#";
 }
 
