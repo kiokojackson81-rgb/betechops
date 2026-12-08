@@ -74,7 +74,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     where: {
       shopId,
       receiptId: receipt.id,
-      status: "RETURNED",
+      status: { in: ["RETURNED", "ACKNOWLEDGED"] },
       ...(gate.privileged ? {} : { attendantId: gate.actorId }),
     },
     include: { items: { where: { action: "RETURNED" }, select: { quantity: true } } },

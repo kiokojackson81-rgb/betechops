@@ -28,14 +28,16 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id }, include: { product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.branchStockDeductionRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, select: { id: true, productId: true, quantity: true, reason: true, status: true }, orderBy: { updatedAt: "desc" }, take: 20 }),
     prisma.branchReceiptStockReview.findMany({
-      where: { shopId: branch.id, status: "RETURNED", ...(isPrivileged ? {} : { attendantId: userId }) },
+      where: { shopId: branch.id, status: { in: ["RETURNED", "ACKNOWLEDGED"] }, ...(isPrivileged ? {} : { attendantId: userId }) },
       select: { id: true, receiptId: true, note: true, reviewedAt: true, items: { where: { action: "RETURNED" }, select: { productId: true, quantity: true } } },
       orderBy: { reviewedAt: "desc" },
       take: 30,
     }),
   ]);
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "").split(":")[0]).filter((value): value is string => Boolean(value));
-  const returnedReceiptIds = receiptStockReviews.map((review) => review.receiptId);
+  const correctedReceiptIds = new Set(allocated.map((row) => row.reference?.includes(":CORRECTION:") ? row.reference.replace("KIT-RECEIPT:", "").split(":CORRECTION:")[0] : null).filter((value): value is string => Boolean(value)));
+  const pendingReceiptStockReviews = receiptStockReviews.filter((review) => !correctedReceiptIds.has(review.receiptId));
+  const returnedReceiptIds = pendingReceiptStockReviews.map((review) => review.receiptId);
   const receipts = await prisma.receipt.findMany({
     where: { order: { shopId: branch.id, status: { not: "CANCELED" }, ...(isPrivileged ? {} : { attendantId: userId }) }, ...(isPrivileged ? {} : { issuedById: userId }), id: { notIn: allocatedIds.filter((receiptId) => !returnedReceiptIds.includes(receiptId)) } },
     select: {
@@ -50,5 +52,5 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
   const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED" || row.status === "REJECTED").map(row => row.productId) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });
-  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={receiptStockReviews} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
+  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
 }
