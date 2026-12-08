@@ -1129,6 +1129,11 @@ export default function VoiceConsoleClient({
     selectedPhone,
   ]);
 
+  const hasSelectedCustomerReceipt = Boolean(
+    selectedCall?.customer.linkedRecords.receipts ||
+      data.selectedContext?.latestReceiptId,
+  );
+
   const selectedContextData = useMemo(() => {
     const hasSelectedCall = Boolean(
       selectedCall && isMeaningfulVoicePhone(selectedCall.callerNumber),
@@ -5050,17 +5055,16 @@ export default function VoiceConsoleClient({
                               >
                                 Create Quote
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openWorkspaceHref(
-                                    selectedCustomerLinks.receipt,
-                                  )
-                                }
-                                className="min-h-12 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-center text-sm font-semibold text-emerald-100 transition hover:border-emerald-400"
-                              >
-                                Open Receipt
-                              </button>
+                              {hasSelectedCustomerReceipt ? (
+                                <a
+                                  href={selectedCustomerLinks.receipt}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="min-h-12 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-center text-sm font-semibold text-emerald-100 transition hover:border-emerald-400"
+                                >
+                                  Open last receipt
+                                </a>
+                              ) : null}
                               <button
                                 type="button"
                                 onClick={() =>
