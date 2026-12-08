@@ -3675,12 +3675,16 @@ export default function VoiceConsoleClient({
                                                   >
                                                     Open order
                                                   </Link>
-                                                  <Link
-                                                    href={call.links.receipt}
-                                                    className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-emerald-100 transition hover:border-emerald-400"
-                                                  >
-                                                    Open receipt
-                                                  </Link>
+                                                  {call.customer.linkedRecords.receipts > 0 ? (
+                                                    <Link
+                                                      href={call.links.receipt}
+                                                      target="_blank"
+                                                      rel="noreferrer"
+                                                      className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-emerald-100 transition hover:border-emerald-400"
+                                                    >
+                                                      Open last receipt
+                                                    </Link>
+                                                  ) : null}
                                                   <button
                                                     type="button"
                                                     onClick={() => {
