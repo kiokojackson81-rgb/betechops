@@ -43,6 +43,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
       const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/receipt-stock-reviews/${encodeURIComponent(check.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ action, note, productIds }),
       });
       const responseBody = await response.text();
@@ -67,7 +68,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
     if (note.length < 5) { setMessage("Explain why the stock deduction was corrected."); return; }
     setBusyId(check.id); setMessage(null);
     try {
-      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/receipt-stock-reviews/${encodeURIComponent(check.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ADJUST", items, note }) });
+      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/receipt-stock-reviews/${encodeURIComponent(check.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ action: "ADJUST", items, note }) });
       const responseBody = await response.text();
       const payload = responseBody ? (() => { try { return JSON.parse(responseBody) as { error?: string }; } catch { return null; } })() : null;
       if (!response.ok) throw new Error(payload?.error || `Could not correct stock deduction (HTTP ${response.status}).`);

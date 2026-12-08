@@ -64,10 +64,26 @@ export async function PATCH(
         for (const [productId, quantity] of targetByProduct) {
           await syncBranchSaleStock(tx, { shopId, productId, quantity, reference: `KIT-RECEIPT:${receiptId}`, actorId });
         }
+        const correctionNote = `Admin corrected receipt deduction${data.data.note ? `: ${data.data.note}` : ""}`;
+        if (existing) {
+          return tx.branchReceiptStockReview.update({
+            where: { id: existing.id },
+            data: {
+              status: "ACCEPTED",
+              note: correctionNote,
+              reviewedById: actorId,
+              reviewedAt: new Date(),
+              items: {
+                deleteMany: {},
+                create: correctionProductIds.map((productId) => ({ productId, quantity: targetByProduct.get(productId)!, action: "ACCEPTED" })),
+              },
+            },
+          });
+        }
         return tx.branchReceiptStockReview.create({
           data: {
             shopId, receiptId, attendantId: receipt.order.attendantId ?? receipt.issuedById ?? null,
-            status: "ACCEPTED", note: `Admin corrected receipt deduction${data.data.note ? `: ${data.data.note}` : ""}`,
+            status: "ACCEPTED", note: correctionNote,
             reviewedById: actorId,
             items: { create: correctionProductIds.map((productId) => ({ productId, quantity: targetByProduct.get(productId)!, action: "ACCEPTED" })) },
           },
