@@ -87,9 +87,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // The receipt fixes the number of lines and quantities. Attendants may
   // substitute only an available branch product when the receipt product is
   // wrong or not stocked; the admin reconciliation trail records the mismatch.
-  const allocationMatchesReceipt =
+  const allocationMatchesReceipt = Boolean(correctionReview) || (
     parsed.data.items.length === receiptQuantities.length &&
-    receiptQuantities.every((quantity, index) => selectedQuantities[index] === quantity);
+    receiptQuantities.every((quantity, index) => selectedQuantities[index] === quantity)
+  );
   if (!allocationMatchesReceipt) {
     return NextResponse.json(
       {

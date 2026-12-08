@@ -179,7 +179,7 @@ export default async function BranchWorkspacePage({
     const review = receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null;
     // An accepted review is a final administrator decision. The receipt should
     // leave the action queue even where the original catalogue lines differ.
-    const reviewClosed = ["ACCEPTED", "ACKNOWLEDGED"].includes(review?.status ?? "") && (review?.items.length ?? 0) >= allocatedItems.size;
+    const reviewClosed = review?.status === "ACCEPTED" && (review?.items.length ?? 0) >= allocatedItems.size;
     const status: "WAITING" | "MATCHED" | "REVIEW" = !allocated
       ? "WAITING"
       : matched || reviewClosed

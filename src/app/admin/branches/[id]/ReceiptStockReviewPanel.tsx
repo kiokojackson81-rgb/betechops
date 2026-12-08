@@ -96,7 +96,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
     {message ? <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{message}</p> : null}
     {outstanding.slice(0, 20).map((check) => {
       const isOpen = openId === check.id;
-      const reviewedProductIds = new Set(check.review?.items.map((item) => item.productId) ?? []);
+      const reviewedProductIds = new Set(check.review?.status === "ACKNOWLEDGED" ? [] : check.review?.items.map((item) => item.productId) ?? []);
       const remainingProducts = check.allocatedProductItems.filter((item) => !reviewedProductIds.has(item.productId));
       const selectedForCheck = selectedProducts[check.id] ?? remainingProducts.map((item) => item.productId);
       const completed = remainingProducts.length === 0;
@@ -110,7 +110,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
             <button type="button" onClick={() => setOpenId(isOpen ? null : check.id)} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-sm font-semibold text-cyan-200">{isOpen ? "Close preview" : "Preview"}</button>
           </div>
         </div>
-        {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.review.status === "ACKNOWLEDGED" || check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note ? ` Reason: ${check.review.note}` : ""}</p> : null}
+        {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.review.status === "ACKNOWLEDGED" ? "Staff submitted a corrected deduction. Review and accept it below." : check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note ? ` Reason: ${check.review.note}` : ""}</p> : null}
         {isOpen ? <div className="mt-3 grid gap-3 rounded-lg border border-white/10 bg-slate-900 p-3 md:grid-cols-2">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Printed receipt · {check.expectedUnits} units</p><p className="mt-1 text-sm text-white">{check.expectedItems}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Stock deducted · {check.allocatedUnits} units</p><p className="mt-1 text-sm text-white">{check.allocatedItems}</p></div>

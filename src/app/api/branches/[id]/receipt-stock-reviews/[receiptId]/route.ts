@@ -35,10 +35,16 @@ export async function PATCH(
         where: { shopId_receiptId: { shopId, receiptId } },
         include: { items: { select: { productId: true } } },
       });
-      if (existing?.status === "ACKNOWLEDGED") throw new Error("This stock return has already been acknowledged by staff.");
+      if (existing?.status === "ACKNOWLEDGED") {
+        // Staff has supplied a replacement allocation. Clear the prior return
+        // decision so the corrected deduction can go through the normal admin
+        // accept/reject review again.
+        await tx.branchReceiptStockReviewItem.deleteMany({ where: { reviewId: existing.id } });
+        existing.items = [];
+      }
       // Reviews created by the previous all-or-nothing workflow have no item
       // rows. Do not risk applying a duplicate stock return to those receipts.
-      if (existing && !existing.items.length) throw new Error("This receipt was already reviewed before product-level review was introduced.");
+      if (existing && !existing.items.length && existing.status !== "ACKNOWLEDGED") throw new Error("This receipt was already reviewed before product-level review was introduced.");
 
       const deducted = await tx.branchStockMovement.findMany({
         where: { shopId, reference: `KIT-RECEIPT:${receiptId}`, quantityDelta: { lt: 0 } },
@@ -95,7 +101,7 @@ export async function PATCH(
         ? await tx.branchReceiptStockReview.update({
             where: { id: existing.id },
             data: {
-              status: data.data.action === "REJECT" ? "RETURNED" : existing.status,
+              status: data.data.action === "REJECT" ? "RETURNED" : "ACCEPTED",
               note: data.data.note || existing.note,
               items: { create: productIds.map((productId) => ({ productId, quantity: Math.abs(deductedByProduct.get(productId)!.quantityDelta), action: data.data.action === "ACCEPT" ? "ACCEPTED" : "RETURNED" })) },
             },

@@ -136,9 +136,12 @@ export default function StockManagementClient({
     setBusy(false);
     setMessage(
       r.ok
-        ? "Receipt allocated. Refresh to see the recalculated stock."
+        ? selectedCorrectionReview
+          ? "Corrected deduction submitted for admin review."
+          : "Receipt allocated. Refresh to see the recalculated stock."
         : d.error || "Could not deduct stock",
     );
+    if (r.ok && selectedCorrectionReview) window.setTimeout(() => window.location.reload(), 350);
   }
   const selectReceiptForAllocation = (nextReceiptId: string) => {
     setReceiptId(nextReceiptId);
@@ -402,7 +405,7 @@ export default function StockManagementClient({
         {receiptError ? <p role="alert" className="mt-2 text-sm font-medium text-rose-300">{receiptError}</p> : null}
         <div className="mt-3 space-y-2">
           {lines.map((line, i) => (
-            <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px]">
+            <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px_auto]">
               <label className="rounded-xl border border-white/15 bg-slate-950 p-3">
                 <span className="mb-1 block text-xs text-slate-400">Receipt item: {selectedCorrectionReview ? "Returned stock line — choose the correct replacement" : selectedReceipt?.order.items[i]?.product.name ?? "Select a receipt first"}</span>
                 <select
@@ -424,21 +427,25 @@ export default function StockManagementClient({
               <input
                 type="number"
                 value={line.quantity}
-                readOnly
+                min="1"
+                readOnly={!selectedCorrectionReview}
+                onChange={(event) => setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, quantity: event.target.value } : currentLine))}
                 aria-label="Receipt quantity"
                 className="rounded-xl border border-white/15 bg-slate-950 p-3"
               />
+              {selectedCorrectionReview ? <button type="button" onClick={() => setLines((current) => current.length > 1 ? current.filter((_, index) => index !== i) : current)} className="rounded-xl border border-rose-400/40 px-3 py-2 text-sm text-rose-200">Remove</button> : null}
             </div>
           ))}
         </div>
-        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. Quantities stay locked to {selectedCorrectionReview ? "the returned stock lines" : "the printed receipt"}, but choose the actual stocked product if it was selected incorrectly.</p> : null}
+        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. {selectedCorrectionReview ? "For a correction you may change quantities, replace a product, or add missing stock lines before sending it back to admin." : "Quantities stay locked to the printed receipt, but choose the actual stocked product if the receipt product was selected incorrectly."}</p> : null}
         <div className="mt-3 flex gap-3">
+          {selectedCorrectionReview ? <button type="button" onClick={() => setLines((current) => [...current, { productId: "", quantity: "1" }])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add stock item</button> : null}
           <button
             disabled={busy || !receiptId || !lines.length}
             onClick={() => void allocate()}
             className="rounded-xl bg-rose-400 px-4 py-2 text-slate-950"
           >
-            Deduct complete receipt
+            {selectedCorrectionReview ? "Submit corrected deduction" : "Deduct complete receipt"}
           </button>
         </div>
       </section> : null}
