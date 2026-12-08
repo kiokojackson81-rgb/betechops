@@ -397,8 +397,13 @@ export async function getVoiceCustomerContext(
   const normalizedEmails = uniqueStrings([
     link.matchedCustomer?.email ? normalizeEmail(link.matchedCustomer.email) : "",
   ]);
+  const customerPhoneVariants = uniqueStrings([
+    ...link.phoneVariants,
+    ...getKenyanPhoneVariants(link.matchedCustomer?.phone ?? ""),
+    ...getKenyanPhoneVariants(link.matchedCustomer?.whatsappNumber ?? ""),
+  ]);
 
-  if (!link.phoneVariants.length && !link.matchedCustomer) {
+  if (!customerPhoneVariants.length && !link.matchedCustomer) {
     return {
       normalizedPhone: link.normalizedPhone,
       phoneVariants: [],
@@ -446,7 +451,12 @@ export async function getVoiceCustomerContext(
       prisma.receipt.findMany({
         where: {
           order: {
-            customerPhone: { in: link.phoneVariants },
+            OR: [
+              { customerPhone: { in: customerPhoneVariants } },
+              ...(normalizedEmails.length
+                ? [{ customerEmail: { in: normalizedEmails, mode: "insensitive" as const } }]
+                : []),
+            ],
           },
         },
         include: {
@@ -476,7 +486,7 @@ export async function getVoiceCustomerContext(
       prisma.websiteOrder.findMany({
         where: {
           OR: [
-            { customerPhone: { in: link.phoneVariants } },
+            { customerPhone: { in: customerPhoneVariants } },
             ...(link.matchedCustomer?.id ? [{ customerUserId: link.matchedCustomer.id }] : []),
           ],
         },
@@ -494,7 +504,7 @@ export async function getVoiceCustomerContext(
       prisma.agentSale.findMany({
         where: {
           OR: [
-            { customerPhone: { in: link.phoneVariants } },
+            { customerPhone: { in: customerPhoneVariants } },
             ...(link.matchedCustomer?.id ? [{ customerUserId: link.matchedCustomer.id }] : []),
           ],
         },
@@ -512,14 +522,14 @@ export async function getVoiceCustomerContext(
       }),
       listVoiceQuoteRequests({
         customerUserId: link.matchedCustomer?.id ?? null,
-        phoneVariants: link.phoneVariants,
+        phoneVariants: customerPhoneVariants,
         normalizedEmails,
         take,
       }),
       prisma.voiceCall.findMany({
         where: {
           OR: [
-            { callerNumber: { in: link.phoneVariants } },
+            { callerNumber: { in: customerPhoneVariants } },
             ...(link.matchedCustomer?.id ? [{ customerId: link.matchedCustomer.id }] : []),
           ],
         },
@@ -537,7 +547,7 @@ export async function getVoiceCustomerContext(
       prisma.voiceLead.findMany({
         where: {
           OR: [
-            { phone: { in: link.phoneVariants } },
+            { phone: { in: customerPhoneVariants } },
             ...(link.matchedCustomer?.id ? [{ customerId: link.matchedCustomer.id }] : []),
           ],
         },
@@ -556,7 +566,7 @@ export async function getVoiceCustomerContext(
         where: {
           OR: [
             ...(link.matchedCustomer?.id ? [{ customerId: link.matchedCustomer.id }] : []),
-            { voiceCall: { callerNumber: { in: link.phoneVariants } } },
+            { voiceCall: { callerNumber: { in: customerPhoneVariants } } },
           ],
         },
         include: {
@@ -573,7 +583,7 @@ export async function getVoiceCustomerContext(
       prisma.voiceFollowUp.findMany({
         where: {
           OR: [
-            { phone: { in: link.phoneVariants } },
+            { phone: { in: customerPhoneVariants } },
             ...(link.matchedCustomer?.id ? [{ customerId: link.matchedCustomer.id }] : []),
           ],
         },
@@ -822,7 +832,7 @@ export async function getVoiceCustomerContext(
 
   return {
     normalizedPhone: link.normalizedPhone,
-    phoneVariants: link.phoneVariants,
+    phoneVariants: customerPhoneVariants,
     chatrace,
     matchedCustomer: link.matchedCustomer,
     recentReceipts,
