@@ -858,14 +858,9 @@ function buildCustomerProfileHrefFromContext(
 
 function buildReceiptHref(
   receiptId: string | null | undefined,
-  impersonateId?: string | null,
+  _impersonateId?: string | null,
 ) {
-  const url = new URL("https://voice.local/marketing/receipts");
-  url.pathname = "/marketing/receipts";
-  url.searchParams.set("tab", "pos");
-  if (receiptId) url.searchParams.set("receiptId", receiptId);
-  if (impersonateId) url.searchParams.set("impersonateId", impersonateId);
-  return `${url.pathname}?${url.searchParams.toString()}`;
+  return receiptId ? `/receipts/${encodeURIComponent(receiptId)}` : "#";
 }
 
 function buildWebOrderHref(
