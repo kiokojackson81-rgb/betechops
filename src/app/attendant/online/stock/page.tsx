@@ -29,14 +29,15 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     prisma.branchStockDeductionRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, select: { id: true, productId: true, quantity: true, reason: true, status: true }, orderBy: { updatedAt: "desc" }, take: 20 }),
     prisma.branchReceiptStockReview.findMany({
       where: { shopId: branch.id, status: "RETURNED", ...(isPrivileged ? {} : { attendantId: userId }) },
-      select: { id: true, receiptId: true, note: true, reviewedAt: true },
+      select: { id: true, receiptId: true, note: true, reviewedAt: true, items: { where: { action: "RETURNED" }, select: { productId: true, quantity: true } } },
       orderBy: { reviewedAt: "desc" },
       take: 30,
     }),
   ]);
-  const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "")).filter((value): value is string => Boolean(value));
+  const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "").split(":")[0]).filter((value): value is string => Boolean(value));
+  const returnedReceiptIds = receiptStockReviews.map((review) => review.receiptId);
   const receipts = await prisma.receipt.findMany({
-    where: { order: { shopId: branch.id, status: { not: "CANCELED" }, ...(isPrivileged ? {} : { attendantId: userId }) }, ...(isPrivileged ? {} : { issuedById: userId }), id: { notIn: allocatedIds } },
+    where: { order: { shopId: branch.id, status: { not: "CANCELED" }, ...(isPrivileged ? {} : { attendantId: userId }) }, ...(isPrivileged ? {} : { issuedById: userId }), id: { notIn: allocatedIds.filter((receiptId) => !returnedReceiptIds.includes(receiptId)) } },
     select: {
       id: true, receiptNumber: true, generatedAt: true,
       order: {

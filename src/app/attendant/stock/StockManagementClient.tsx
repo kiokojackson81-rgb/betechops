@@ -42,7 +42,7 @@ type Props = {
     note: string | null;
   }>;
   deductionRequests: Array<{ id: string; productId: string; quantity: number; reason: string; status: string }>;
-  receiptStockReviews: Array<{ id: string; receiptId: string; note: string | null; reviewedAt: Date }>;
+  receiptStockReviews: Array<{ id: string; receiptId: string; note: string | null; reviewedAt: Date; items: Array<{ productId: string; quantity: number }> }>;
   canManage: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -144,9 +144,13 @@ export default function StockManagementClient({
     setReceiptId(nextReceiptId);
     setReceiptError("");
     const receipt = receipts.find((item) => item.id === nextReceiptId);
+    const correctionReview = receiptStockReviews.find((review) => review.receiptId === nextReceiptId);
+    const sourceLines = correctionReview?.items.length
+      ? correctionReview.items
+      : receipt?.order.items ?? [];
     setLines(
-      receipt?.order.items.length
-        ? receipt.order.items.map((item) => ({
+      sourceLines.length
+        ? sourceLines.map((item) => ({
             // Use the receipt product when it is stocked; otherwise require the
             // attendant to select the actual available branch product.
             productId: availableStockProducts.some((product) => product.id === item.productId)
@@ -212,18 +216,11 @@ export default function StockManagementClient({
     setMessage(`${data.confirmedCount} stock deliveries confirmed and added to balance.`);
     window.setTimeout(() => window.location.reload(), 350);
   }
-  async function acknowledgeReturnedReceiptStock(reviewId: string) {
-    setBusy(true);
-    try {
-      const response = await fetch(`/api/branches/${branch.id}/receipt-stock-reviews/${reviewId}/acknowledge${suffix}`, { method: "PATCH" });
-      const responseBody = await response.text();
-      const data = responseBody ? (() => { try { return JSON.parse(responseBody) as { error?: string }; } catch { return null; } })() : null;
-      if (!response.ok) throw new Error(data?.error || `Could not acknowledge returned stock (HTTP ${response.status}).`);
-      setMessage("Stock correction acknowledged. The returned quantity is now available in branch stock.");
-      window.setTimeout(() => window.location.reload(), 250);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not acknowledge returned stock");
-    } finally { setBusy(false); }
+  function startReceiptCorrection(reviewId: string) {
+    const review = receiptStockReviews.find((item) => item.id === reviewId);
+    if (!review) return;
+    selectSection("deduct");
+    selectReceiptForAllocation(review.receiptId);
   }
   async function requestRestock() {
     const items = restockLines.map((line) => ({
@@ -338,6 +335,7 @@ export default function StockManagementClient({
     );
   }
   const selectedReceipt = receipts.find((receipt) => receipt.id === receiptId);
+  const selectedCorrectionReview = receiptStockReviews.find((review) => review.receiptId === receiptId);
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-5 text-slate-100">
       <section className="rounded-3xl border border-emerald-400/25 bg-slate-900 p-6">
@@ -381,9 +379,9 @@ export default function StockManagementClient({
         </p>
       )}
       {receiptStockReviews.length ? <section className="rounded-3xl border border-amber-400/35 bg-amber-400/5 p-5">
-        <h2 className="text-xl font-semibold text-amber-100">Receipt stock correction needs your acknowledgement</h2>
-        <p className="mt-1 text-sm text-slate-300">An administrator rejected a receipt deduction and returned the affected stock to this branch. Review the reason, then acknowledge the correction.</p>
-        <div className="mt-3 space-y-2">{receiptStockReviews.map((review) => <div key={review.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950 p-3"><div><p className="font-semibold text-white">Receipt stock correction</p><p className="text-sm text-slate-300">{review.note || "No reason supplied by admin."}</p></div><button type="button" disabled={busy} onClick={() => void acknowledgeReturnedReceiptStock(review.id)} className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Acknowledge returned stock</button></div>)}</div>
+        <h2 className="text-xl font-semibold text-amber-100">Receipt stock correction needed</h2>
+        <p className="mt-1 text-sm text-slate-300">An administrator returned stock from a receipt. Open it below, select the correct branch stock, then submit the corrected deduction for review.</p>
+        <div className="mt-3 space-y-2">{receiptStockReviews.map((review) => <div key={review.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950 p-3"><div><p className="font-semibold text-white">Receipt stock correction</p><p className="text-sm text-slate-300">{review.note || "No reason supplied by admin."}</p></div><button type="button" disabled={busy} onClick={() => startReceiptCorrection(review.id)} className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Correct deduction</button></div>)}</div>
       </section> : null}
       {activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">
@@ -406,7 +404,7 @@ export default function StockManagementClient({
           {lines.map((line, i) => (
             <div key={i} className="grid gap-2 md:grid-cols-[1fr_120px]">
               <label className="rounded-xl border border-white/15 bg-slate-950 p-3">
-                <span className="mb-1 block text-xs text-slate-400">Receipt item: {selectedReceipt?.order.items[i]?.product.name ?? "Select a receipt first"}</span>
+                <span className="mb-1 block text-xs text-slate-400">Receipt item: {selectedCorrectionReview ? "Returned stock line — choose the correct replacement" : selectedReceipt?.order.items[i]?.product.name ?? "Select a receipt first"}</span>
                 <select
                   value={line.productId}
                   onChange={(event) => setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, productId: event.target.value } : currentLine))}
@@ -433,7 +431,7 @@ export default function StockManagementClient({
             </div>
           ))}
         </div>
-        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. Quantities stay locked to the printed receipt, but choose the actual stocked product if the receipt product was selected incorrectly.</p> : null}
+        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. Quantities stay locked to {selectedCorrectionReview ? "the returned stock lines" : "the printed receipt"}, but choose the actual stocked product if it was selected incorrectly.</p> : null}
         <div className="mt-3 flex gap-3">
           <button
             disabled={busy || !receiptId || !lines.length}

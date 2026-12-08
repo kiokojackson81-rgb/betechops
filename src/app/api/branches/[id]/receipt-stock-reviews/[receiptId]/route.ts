@@ -42,7 +42,7 @@ export async function PATCH(
 
       const deducted = await tx.branchStockMovement.findMany({
         where: { shopId, reference: `KIT-RECEIPT:${receiptId}`, quantityDelta: { lt: 0 } },
-        select: { productId: true, quantityDelta: true },
+        select: { id: true, productId: true, quantityDelta: true },
       });
       if (!deducted.length) throw new Error("There is no deducted stock to review for this receipt.");
       const deductedByProduct = new Map(deducted.map((movement) => [movement.productId, movement]));
@@ -84,6 +84,10 @@ export async function PATCH(
             reference: `RECEIPT-REVIEW-RETURN:${receiptId}`,
             note: `Receipt stock deduction rejected: ${data.data.note || "No reason supplied"}`,
           });
+          // The original sale movement must be removed after the quantity is
+          // restored. Staff can then submit a fresh, corrected deduction for
+          // this specific receipt line without inheriting the old allocation.
+          await tx.branchStockMovement.delete({ where: { id: movement.id } });
         }
       }
 

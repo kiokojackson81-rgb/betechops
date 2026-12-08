@@ -160,7 +160,7 @@ export default async function BranchWorkspacePage({
   );
   const allocationByReceipt = new Map<string, Map<string, { quantity: number; name: string }>>();
   for (const movement of receiptAllocationMovements) {
-    const receiptId = movement.reference?.replace("KIT-RECEIPT:", "");
+    const receiptId = movement.reference?.replace("KIT-RECEIPT:", "").split(":")[0];
     if (!receiptId) continue;
     const allocations = allocationByReceipt.get(receiptId) ?? new Map<string, { quantity: number; name: string }>();
     const prior = allocations.get(movement.productId);
@@ -179,7 +179,7 @@ export default async function BranchWorkspacePage({
     const review = receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null;
     // An accepted review is a final administrator decision. The receipt should
     // leave the action queue even where the original catalogue lines differ.
-    const reviewClosed = review?.status === "ACCEPTED" && review.items.length >= allocatedItems.size;
+    const reviewClosed = ["ACCEPTED", "ACKNOWLEDGED"].includes(review?.status ?? "") && (review?.items.length ?? 0) >= allocatedItems.size;
     const status: "WAITING" | "MATCHED" | "REVIEW" = !allocated
       ? "WAITING"
       : matched || reviewClosed
