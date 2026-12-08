@@ -362,27 +362,28 @@ export default function AdminPricingPanel() {
     const itemPrices = items.map((item) => ({
       item,
       draftKey: getDraftKey(sale, item.id),
-      value: Number(buyingDrafts[getDraftKey(sale, item.id)]),
+      unitPrice: Number(buyingDrafts[getDraftKey(sale, item.id)]),
     }));
-    if (itemPrices.some(({ value }) => !Number.isFinite(value) || value <= 0)) {
-      showToast("Enter a buying price for every pending item", "error");
+    if (itemPrices.some(({ unitPrice }) => !Number.isFinite(unitPrice) || unitPrice <= 0)) {
+      showToast("Enter a buying price per item for every pending line", "error");
       return;
     }
 
     const groupKey = getDraftKey(sale);
     setPricingKey(groupKey);
     try {
-      for (const { item, draftKey, value } of itemPrices) {
-        const roundedValue = Math.round(value);
+      for (const { item, draftKey, unitPrice } of itemPrices) {
+        const roundedUnitPrice = Math.round(unitPrice);
+        const quantity = Math.max(1, Number(item.quantity ?? 1));
+        const lineBuyingPrice = roundedUnitPrice * quantity;
         const saveToCatalog = Boolean(saveToCatalogDrafts[draftKey]);
         if (sale.source === "support") {
-          const quantity = Math.max(1, Number(item.quantity ?? 1));
-          await submitPrice(sale, item.id, roundedValue, {
+          await submitPrice(sale, item.id, lineBuyingPrice, {
             saveToCatalog,
-            unitBuyingPrice: Math.max(1, Math.round(roundedValue / quantity)),
+            unitBuyingPrice: roundedUnitPrice,
           });
         } else {
-          await submitPrice(sale, undefined, roundedValue, {
+          await submitPrice(sale, undefined, lineBuyingPrice, {
             overrideSaleId: item.id,
             saveToCatalog: false,
           });
@@ -603,7 +604,8 @@ export default function AdminPricingPanel() {
                   individualDrafts.length > 0 &&
                   individualDrafts.every(({ value }) => Number.isFinite(value) && value > 0);
                 const individualBuyingTotal = individualDrafts.reduce(
-                  (sum, { value }) => sum + (Number.isFinite(value) && value > 0 ? value : 0),
+                  (sum, { item, value }) =>
+                    sum + (Number.isFinite(value) && value > 0 ? Math.round(value) * Math.max(1, Number(item.quantity ?? 1)) : 0),
                   0,
                 );
                 const totalBuyingDraft = Number(buyingDrafts[saveToCatalogKey]);
@@ -708,7 +710,7 @@ export default function AdminPricingPanel() {
                                   </div>
                                   <div>
                                     <label className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                                      Line buying cost
+                                      Buying price per item
                                     </label>
                                     <Input
                                       type="number"
@@ -729,7 +731,7 @@ export default function AdminPricingPanel() {
                           <div className={`rounded-xl border p-3 ${pricingMode === "total" ? "border-emerald-400/30 bg-emerald-400/5" : "border-slate-800 bg-slate-950/30"}`}>
                             <div className="flex items-center justify-between gap-3 text-xs">
                               <span className="font-medium text-slate-300">
-                                {pricingMode === "total" ? "Combined cost for pending items" : "Entered individual total"}
+                                {pricingMode === "total" ? "Combined cost for pending items" : "Calculated total for all quantities"}
                               </span>
                               {pricingMode === "individual" ? (
                                 <span className="font-semibold text-emerald-300">{formatKES(individualBuyingTotal)}</span>
@@ -767,8 +769,8 @@ export default function AdminPricingPanel() {
                             ) : (
                               <p className={`mt-2 text-[11px] ${allIndividualPricesEntered ? "text-emerald-300" : "text-amber-200"}`}>
                                 {allIndividualPricesEntered
-                                  ? `All ${receiptItems!.length} pending item prices are complete.`
-                                  : `Enter all ${receiptItems!.length} buying prices to enable pricing.`}
+                                  ? `All ${receiptItems!.length} pending line prices are complete.`
+                                  : `Enter the buying price per item for all ${receiptItems!.length} pending lines to enable pricing.`}
                               </p>
                             )}
                           </div>
