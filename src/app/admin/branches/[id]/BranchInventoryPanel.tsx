@@ -106,6 +106,11 @@ export default function BranchInventoryPanel({
     ? rows.filter((row) => `${row.product.name} ${row.product.sku}`.toLowerCase().includes(normalizedInventoryQuery))
     : rows;
   const lowStockRows = rows.filter((row) => lowStockProductIds.includes(row.product.id));
+  const receiptReference = (reference: string) => {
+    const match = reference.match(/^KIT-RECEIPT:([^:]+)/);
+    if (!match) return reference;
+    return <><span>Receipt / ref: </span><a href={`/receipts/${encodeURIComponent(match[1])}`} target="_blank" rel="noopener noreferrer" title="Open receipt in a new tab" className="text-cyan-200 underline underline-offset-2 hover:text-cyan-100">{match[1]}</a>{reference.includes(":CORRECTION:") ? <span> · corrected deduction</span> : null}</>;
+  };
   const normaliseProduct = (value: string) =>
     value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const loadProductForStock = (product: Product) => {
@@ -962,7 +967,7 @@ export default function BranchInventoryPanel({
                               </span>
                               <span>
                                 {m.reference
-                                  ? `Receipt / ref: ${m.reference}`
+                                  ? receiptReference(m.reference)
                                   : m.note || "Stock record"}
                                 {m.note && m.reference ? ` · ${m.note}` : ""}
                               </span>
@@ -997,7 +1002,7 @@ export default function BranchInventoryPanel({
         <p className="mt-1 text-sm text-slate-400">Latest deliveries, corrections, transfers and receipt deductions for this branch.</p>
         <div className="mt-3 space-y-2">
           {movements.map((movement) => <div key={movement.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/80 px-3 py-2 text-sm">
-            <div><strong className="text-white">{movement.product.name}</strong><span className="text-slate-400"> · {movement.product.sku}</span><p className="text-xs text-slate-400">{new Date(movement.createdAt).toLocaleString("en-KE")} · {movement.type.replaceAll("_", " ")}{movement.reference ? ` · ${movement.reference}` : movement.note ? ` · ${movement.note}` : ""}</p></div>
+            <div><strong className="text-white">{movement.product.name}</strong><span className="text-slate-400"> · {movement.product.sku}</span><p className="text-xs text-slate-400">{new Date(movement.createdAt).toLocaleString("en-KE")} · {movement.type.replaceAll("_", " ")}{movement.reference ? <span> · {receiptReference(movement.reference)}</span> : movement.note ? ` · ${movement.note}` : ""}</p></div>
             <span className={movement.quantityDelta < 0 ? "font-semibold text-rose-300" : "font-semibold text-emerald-300"}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta} pieces</span>
           </div>)}
           {!movements.length ? <p className="text-sm text-slate-400">No stock movements recorded yet.</p> : null}
