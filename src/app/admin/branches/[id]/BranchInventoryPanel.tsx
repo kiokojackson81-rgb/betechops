@@ -212,6 +212,26 @@ export default function BranchInventoryPanel({
     }
   }
 
+  async function deleteTestProduct(row: Row) {
+    if (!window.confirm(`Permanently delete ${row.product.name} and its test stock history? This cannot be undone.`)) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/test-products/${encodeURIComponent(row.product.id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) throw new Error(payload?.error || "Could not delete test product.");
+      setRows((current) => current.filter((currentRow) => currentRow.id !== row.id));
+      setMessage(`${row.product.name} was permanently deleted.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not delete test product.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function reviewRestock(id: string, action: "APPROVE" | "REJECT") {
     setSaving(true);
     const res = await fetch(
@@ -826,7 +846,10 @@ export default function BranchInventoryPanel({
         <div className="mt-3 space-y-2">
           {lowStockRows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-3 text-sm">
             <div><strong className="text-white">{row.product.name}</strong><span className="text-slate-400"> · {row.product.sku}</span><p className="mt-1 text-rose-200">Only {row.quantity} {row.quantity === 1 ? "unit" : "units"} left</p></div>
-            <button type="button" disabled={saving} onClick={() => { setView("AVAILABLE"); loadProductForStock(row.product); }} className="rounded-lg bg-emerald-400 px-3 py-2 font-semibold text-slate-950 disabled:opacity-50">Restock</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={saving} onClick={() => { setView("AVAILABLE"); loadProductForStock(row.product); }} className="rounded-lg bg-emerald-400 px-3 py-2 font-semibold text-slate-950 disabled:opacity-50">Restock</button>
+              {row.product.name.match(/^Test product [1-3]$/) ? <button type="button" disabled={saving} onClick={() => void deleteTestProduct(row)} className="rounded-lg border border-rose-400/50 px-3 py-2 font-semibold text-rose-200 disabled:opacity-50">Delete test product</button> : null}
+            </div>
           </div>)}
           {!lowStockRows.length ? <p className="rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">No sold products are at 1 unit or below.</p> : null}
         </div>
