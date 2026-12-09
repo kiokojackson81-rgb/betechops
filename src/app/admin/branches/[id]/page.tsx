@@ -158,6 +158,18 @@ export default async function BranchWorkspacePage({
     }),
     { units: 0, value: 0 },
   );
+  const inventorySummary = inventory.reduce(
+    (summary, row) => ({
+      units: summary.units + row.quantity,
+      cost: summary.cost + row.quantity * Number(row.product.lastBuyingPrice ?? 0),
+      sellingValue: summary.sellingValue + row.quantity * Number(row.product.sellingPrice),
+      lowStockProducts: summary.lowStockProducts + (row.quantity <= row.minStockLevel ? 1 : 0),
+    }),
+    { units: 0, cost: 0, sellingValue: 0, lowStockProducts: 0 },
+  );
+  const expectedDeliverySummary = pendingRequests
+    .filter((request) => request.status === "APPROVED")
+    .reduce((summary, request) => ({ deliveries: summary.deliveries + 1, units: summary.units + request.quantity }), { deliveries: 0, units: 0 });
   const allocationByReceipt = new Map<string, Map<string, { quantity: number; name: string }>>();
   for (const movement of receiptAllocationMovements) {
     const receiptId = movement.reference?.replace("KIT-RECEIPT:", "").split(":")[0];
@@ -292,6 +304,25 @@ export default async function BranchWorkspacePage({
             ["Approved stock loss", `KES ${approvedLossSummary.value.toLocaleString()}`, approvedLossSummary.value > 0 ? "text-rose-300" : "text-emerald-300"],
             ["Receipts needing action", String(reconciliation.waiting + reconciliation.review), reconciliation.waiting + reconciliation.review ? "text-amber-300" : "text-emerald-300"],
           ].map(([label, value, color]) => <div key={label} className="rounded-2xl bg-slate-950/80 p-4"><p className="text-xs uppercase tracking-wide text-slate-400">{label}</p><p className={`mt-2 text-xl font-semibold ${color}`}>{value}</p></div>)}
+        </div>
+        <div className="mt-3 rounded-2xl border border-white/10 bg-slate-950/55 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Inventory position</p>
+              <p className="mt-1 text-sm text-slate-400">Available branch stock only. Expected deliveries are shown separately until staff accept them.</p>
+            </div>
+            <p className="text-sm text-slate-400">{inventory.length} stocked SKUs</p>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            {[
+              ["Items in stock", inventorySummary.units.toLocaleString(), "text-white"],
+              ["Stock at cost", `KES ${inventorySummary.cost.toLocaleString()}`, "text-cyan-200"],
+              ["Expected selling value", `KES ${inventorySummary.sellingValue.toLocaleString()}`, "text-emerald-300"],
+              ["Potential stock margin", `KES ${(inventorySummary.sellingValue - inventorySummary.cost).toLocaleString()}`, "text-emerald-300"],
+              ["Low-stock products", String(inventorySummary.lowStockProducts), inventorySummary.lowStockProducts ? "text-amber-300" : "text-emerald-300"],
+              ["Expected deliveries", expectedDeliverySummary.deliveries ? `${expectedDeliverySummary.deliveries} · ${expectedDeliverySummary.units} units` : "None", expectedDeliverySummary.deliveries ? "text-amber-300" : "text-emerald-300"],
+            ].map(([label, value, color]) => <div key={label} className="rounded-xl bg-slate-900/80 p-3"><p className="text-xs uppercase tracking-wide text-slate-400">{label}</p><p className={`mt-2 text-lg font-semibold ${color}`}>{value}</p></div>)}
+          </div>
         </div>
         <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
           <p className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-3 text-emerald-200"><strong>{reconciliation.matched}</strong> receipts closed or fully matched to stock deduction</p>

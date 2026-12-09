@@ -812,40 +812,6 @@ export default function BranchInventoryPanel({
         </section>
       ) : null}
       {view === "AVAILABLE" ? <>
-      <div className="mt-5 grid gap-3 md:grid-cols-3">
-        <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
-          Items in stock{" "}
-          <strong className="float-right">
-            {rows.reduce((sum, row) => sum + row.quantity, 0)}
-          </strong>
-        </div>
-        <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
-          Expected cost{" "}
-          <strong className="float-right">
-            KES{" "}
-            {rows
-              .reduce(
-                (sum, row) =>
-                  sum + row.quantity * Number(row.product.lastBuyingPrice ?? 0),
-                0,
-              )
-              .toLocaleString()}
-          </strong>
-        </div>
-        <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
-          Expected selling value{" "}
-          <strong className="float-right">
-            KES{" "}
-            {rows
-              .reduce(
-                (sum, row) =>
-                  sum + row.quantity * Number(row.product.sellingPrice),
-                0,
-              )
-              .toLocaleString()}
-          </strong>
-        </div>
-      </div>
       <input
         value={inventoryQuery}
         onChange={(event) => setInventoryQuery(event.target.value)}
