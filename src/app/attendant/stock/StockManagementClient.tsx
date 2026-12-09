@@ -446,18 +446,17 @@ export default function StockManagementClient({
                 type="number"
                 value={line.quantity}
                 min="1"
-                readOnly={!selectedCorrectionReview}
                 onChange={(event) => setLines((current) => current.map((currentLine, index) => index === i ? { ...currentLine, quantity: event.target.value } : currentLine))}
                 aria-label="Receipt quantity"
                 className="rounded-xl border border-white/15 bg-slate-950 p-3"
               />
-              {selectedCorrectionReview ? <button type="button" onClick={() => setLines((current) => current.length > 1 ? current.filter((_, index) => index !== i) : current)} className="rounded-xl border border-rose-400/40 px-3 py-2 text-sm text-rose-200">Remove</button> : null}
+              {lines.length > 1 ? <button type="button" onClick={() => setLines((current) => current.filter((_, index) => index !== i))} className="rounded-xl border border-rose-400/40 px-3 py-2 text-sm text-rose-200">Remove</button> : null}
             </div>
           ))}
         </div>
-        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. {selectedCorrectionReview ? "For a correction you may change quantities, replace a product, or add missing stock lines before sending it back to admin." : "Quantities stay locked to the printed receipt, but choose the actual stocked product if the receipt product was selected incorrectly."}</p> : null}
+        {selectedReceipt ? <p className="mt-2 text-sm text-slate-400">Only currently available branch stock is shown. You may change quantities, replace a product, or add missing stock lines. If the deduction differs from the printed receipt, it will be sent to admin for review before final acceptance.</p> : null}
         <div className="mt-3 flex gap-3">
-          {selectedCorrectionReview ? <button type="button" onClick={() => setLines((current) => [...current, { productId: "", quantity: "1" }])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add stock item</button> : null}
+          <button type="button" onClick={() => setLines((current) => [...current, { productId: "", quantity: "1" }])} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-cyan-200">+ Add stock item</button>
           <button
             disabled={busy || !receiptId || !lines.length || lines.some((line) => !line.productId)}
             onClick={() => void allocate()}

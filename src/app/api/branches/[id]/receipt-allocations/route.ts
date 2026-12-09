@@ -80,25 +80,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     include: { items: { where: { action: "RETURNED" }, select: { quantity: true } } },
   });
   const grouped = Object.values(parsed.data.items.reduce<Record<string, { productId: string; quantity: number }>>((all, item) => { all[item.productId] = { productId: item.productId, quantity: (all[item.productId]?.quantity ?? 0) + item.quantity }; return all; }, {}));
-  const receiptQuantities = (correctionReview?.items.length
-    ? correctionReview.items.map((item) => item.quantity)
-    : receipt.order.items.map((item) => item.quantity)).sort((a, b) => a - b);
-  const selectedQuantities = parsed.data.items.map((item) => item.quantity).sort((a, b) => a - b);
-  // The receipt fixes the number of lines and quantities. Attendants may
-  // substitute only an available branch product when the receipt product is
-  // wrong or not stocked; the admin reconciliation trail records the mismatch.
-  const allocationMatchesReceipt = Boolean(correctionReview) || (
-    parsed.data.items.length === receiptQuantities.length &&
-    receiptQuantities.every((quantity, index) => selectedQuantities[index] === quantity)
-  );
-  if (!allocationMatchesReceipt) {
-    return NextResponse.json(
-      {
-        error: "Stock quantities must exactly match the printed receipt. You may select only available branch stock to replace a wrong receipt product.",
-      },
-      { status: 409 },
-    );
-  }
+  // Staff may record the actual stock used, including an additional or
+  // replacement line. The branch reconciliation screen compares it with the
+  // printed receipt and requires administrator acceptance when it differs.
   try {
     await prisma.$transaction(async tx => {
       const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}` }, select: { id: true } });
