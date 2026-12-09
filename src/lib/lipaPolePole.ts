@@ -141,6 +141,10 @@ export function deriveLppOperationalStatus(input: {
     payments: input.payments,
   });
 
+  // A persisted terminal state must always win over the calculated payment
+  // position. For example, a cancelled booking can still have a balance, but
+  // it must never be displayed (or counted) as an active account.
+  if (["CANCELLED", "REFUNDED", "CLOSED"].includes(current)) return current;
   if (input.cancelledAt) return "CANCELLED";
   if (input.refundedAt) return "REFUNDED";
   if (input.fulfilledAt) return "CLOSED";

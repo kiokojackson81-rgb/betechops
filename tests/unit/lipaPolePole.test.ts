@@ -81,6 +81,16 @@ describe("lipaPolePole domain rules", () => {
     })).toBe("DRAFT");
   });
 
+  test("keeps cancelled bookings cancelled even when they have an unpaid balance", () => {
+    expect(deriveLppOperationalStatus({
+      currentStatus: "CANCELLED",
+      agreedTotal: "90000",
+      payments: [{ amount: "53000", status: "SUCCESS" }],
+      expectedCompletionDate: "2027-03-22T00:00:00.000Z",
+      now: new Date("2026-12-09T00:00:00.000Z"),
+    })).toBe("CANCELLED");
+  });
+
   test("blocks conversion until fully paid and only once", () => {
     expect(() =>
       assertLppEligibleForConversion({
