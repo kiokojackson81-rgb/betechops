@@ -26,12 +26,12 @@ async function access(req: Request, shopId: string) {
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id: shopId } = await params;
   const gate = await access(_, shopId); if (!gate.ok) return gate.res;
-  const allocated = await prisma.branchStockMovement.findMany({ where: { shopId, reference: { startsWith: "KIT-RECEIPT:" } }, select: { reference: true }, distinct: ["reference"] });
+  const allocated = await prisma.branchStockMovement.findMany({ where: { shopId, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } }, select: { reference: true }, distinct: ["reference"] });
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "").split(":")[0]).filter((value): value is string => Boolean(value));
   const receipts = await prisma.receipt.findMany({
     where: {
-      order: { shopId, status: { not: "CANCELED" }, ...(gate.privileged ? {} : { OR: [{ attendantId: gate.actorId }] }) },
-      ...(gate.privileged ? {} : { issuedById: gate.actorId }),
+      order: { shopId, status: { not: "CANCELED" } },
+      ...(gate.privileged ? {} : { OR: [{ issuedById: gate.actorId }, { order: { attendantId: gate.actorId } }] }),
       id: { notIn: allocatedIds },
     },
     select: {
@@ -66,7 +66,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   const receipt = await prisma.receipt.findFirst({
-    where: { id: parsed.data.receiptId, order: { shopId, status: { not: "CANCELED" }, ...(gate.privileged ? {} : { attendantId: gate.actorId }) }, ...(gate.privileged ? {} : { issuedById: gate.actorId }) },
+    where: {
+      id: parsed.data.receiptId,
+      order: { shopId, status: { not: "CANCELED" } },
+      ...(gate.privileged ? {} : { OR: [{ issuedById: gate.actorId }, { order: { attendantId: gate.actorId } }] }),
+    },
     select: { id: true, receiptNumber: true, order: { select: { orderNumber: true, items: { select: { productId: true, quantity: true } } } } },
   });
   if (!receipt) return NextResponse.json({ error: "This receipt is not available for your branch account" }, { status: 404 });
@@ -85,7 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // printed receipt and requires administrator acceptance when it differs.
   try {
     await prisma.$transaction(async tx => {
-      const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}` }, select: { id: true } });
+      const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}`, quantityDelta: { lt: 0 } }, select: { id: true } });
       if (alreadyAllocated && !correctionReview) throw new Error("This receipt has already been allocated to branch stock.");
       const stockRows = await tx.branchInventory.findMany({
         where: { shopId, productId: { in: grouped.map((item) => item.productId) } },

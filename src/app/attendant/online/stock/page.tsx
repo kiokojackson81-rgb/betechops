@@ -23,7 +23,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const [inventory, requests, allocated, unexplainedLosses, movements, deductionRequests, receiptStockReviews] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: { product: { name: "asc" } } }),
     prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, orderBy: { createdAt: "desc" }, take: 100 }),
-    prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" } }, select: { reference: true }, distinct: ["reference"] }),
+    prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } }, select: { reference: true }, distinct: ["reference"] }),
     prisma.branchStockMovement.count({ where: { shopId: branch.id, type: "ADJUSTMENT", quantityDelta: { lt: 0 }, OR: [{ note: null }, { note: "" }] } }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id }, include: { product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" }, take: 50 }),
     prisma.branchStockDeductionRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, select: { id: true, productId: true, quantity: true, reason: true, status: true }, orderBy: { updatedAt: "desc" }, take: 20 }),
@@ -39,7 +39,11 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const pendingReceiptStockReviews = receiptStockReviews.filter((review) => !correctedReceiptIds.has(review.receiptId));
   const returnedReceiptIds = pendingReceiptStockReviews.map((review) => review.receiptId);
   const receipts = await prisma.receipt.findMany({
-    where: { order: { shopId: branch.id, status: { not: "CANCELED" }, ...(isPrivileged ? {} : { attendantId: userId }) }, ...(isPrivileged ? {} : { issuedById: userId }), id: { notIn: allocatedIds.filter((receiptId) => !returnedReceiptIds.includes(receiptId)) } },
+    where: {
+      order: { shopId: branch.id, status: { not: "CANCELED" } },
+      ...(isPrivileged ? {} : { OR: [{ issuedById: userId }, { order: { attendantId: userId } }] }),
+      id: { notIn: allocatedIds.filter((receiptId) => !returnedReceiptIds.includes(receiptId)) },
+    },
     select: {
       id: true, receiptNumber: true, generatedAt: true,
       order: {
