@@ -5,7 +5,7 @@ import { recordBranchStockMovement, syncBranchSaleStock } from "@/lib/branchInve
 import { prisma } from "@/lib/prisma";
 
 const bodySchema = z.object({
-  action: z.enum(["ACCEPT", "REJECT", "ADJUST"]),
+  action: z.enum(["ACCEPT", "REJECT", "ADJUST", "REOPEN"]),
   productIds: z.array(z.string().min(1)).min(1).optional(),
   items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(0) })).optional(),
   note: z.string().trim().max(1000).optional(),
@@ -35,6 +35,31 @@ export async function PATCH(
         where: { shopId_receiptId: { shopId, receiptId } },
         include: { items: { select: { productId: true } } },
       });
+      if (data.data.action === "REOPEN") {
+        if (!existing || existing.status !== "ACCEPTED") throw new Error("Only an accepted deduction can be reopened.");
+        const acceptedMovements = await tx.branchStockMovement.findMany({
+          where: { shopId, reference: { startsWith: `KIT-RECEIPT:${receiptId}` }, quantityDelta: { lt: 0 } },
+          select: { productId: true, quantityDelta: true, reference: true },
+        });
+        if (!acceptedMovements.length) throw new Error("There is no active deduction to restore for this receipt.");
+        for (const movement of acceptedMovements) {
+          await syncBranchSaleStock(tx, { shopId, productId: movement.productId, quantity: 0, reference: movement.reference!, actorId });
+        }
+        return tx.branchReceiptStockReview.update({
+          where: { id: existing.id },
+          data: {
+            status: "RETURNED",
+            note: "Accepted deduction reopened by admin for correction. Stock was restored.",
+            reviewedById: actorId,
+            reviewedAt: new Date(),
+            acknowledgedAt: null,
+            items: {
+              deleteMany: {},
+              create: acceptedMovements.map((movement) => ({ productId: movement.productId, quantity: Math.abs(movement.quantityDelta), action: "RETURNED" })),
+            },
+          },
+        });
+      }
       if (existing?.status === "ACKNOWLEDGED") {
         // Staff has supplied a replacement allocation. Clear the prior return
         // decision so the corrected deduction can go through the normal admin
@@ -47,7 +72,7 @@ export async function PATCH(
       if (existing && !existing.items.length && existing.status !== "ACKNOWLEDGED") throw new Error("This receipt was already reviewed before product-level review was introduced.");
 
       const deducted = await tx.branchStockMovement.findMany({
-        where: { shopId, reference: `KIT-RECEIPT:${receiptId}`, quantityDelta: { lt: 0 } },
+        where: { shopId, reference: { startsWith: `KIT-RECEIPT:${receiptId}` }, quantityDelta: { lt: 0 } },
         select: { id: true, productId: true, quantityDelta: true },
       });
       if (!deducted.length) throw new Error("There is no deducted stock to review for this receipt.");
