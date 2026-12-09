@@ -92,11 +92,17 @@ export default function BranchInventoryPanel({
   const [buyingPrice, setBuyingPrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
   const [editingCataloguePrices, setEditingCataloguePrices] = useState(false);
+  const [view, setView] = useState<"AVAILABLE" | "DELIVERIES" | "HISTORY">("AVAILABLE");
+  const [inventoryQuery, setInventoryQuery] = useState("");
   const [pendingQuantityEdits, setPendingQuantityEdits] = useState<Record<string, string>>(() =>
     Object.fromEntries(pendingStock.map((entry) => [entry.id, String(entry.quantity)])),
   );
   const stockFormRef = useRef<HTMLFormElement>(null);
   const selectedInventory = rows.find((row) => row.product.id === productId);
+  const normalizedInventoryQuery = inventoryQuery.trim().toLowerCase();
+  const visibleRows = normalizedInventoryQuery
+    ? rows.filter((row) => `${row.product.name} ${row.product.sku}`.toLowerCase().includes(normalizedInventoryQuery))
+    : rows;
   const normaliseProduct = (value: string) =>
     value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const loadProductForStock = (product: Product) => {
@@ -401,7 +407,12 @@ export default function BranchInventoryPanel({
           {rows.length} stocked products
         </span>
       </div>
-      <form ref={stockFormRef} onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
+      <div className="mt-5 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-950/60 p-2">
+        <button type="button" onClick={() => setView("AVAILABLE")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "AVAILABLE" ? "bg-emerald-400 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Available stock ({rows.length})</button>
+        <button type="button" onClick={() => setView("DELIVERIES")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "DELIVERIES" ? "bg-amber-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Deliveries & approvals ({pendingStock.length + pendingDeductionRequests.length + pendingStockTakes.length})</button>
+        <button type="button" onClick={() => setView("HISTORY")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "HISTORY" ? "bg-cyan-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Stock history</button>
+      </div>
+      {view === "AVAILABLE" ? <form ref={stockFormRef} onSubmit={submit} className="mt-5 grid gap-3 md:grid-cols-5">
         {!manual ? (
           <div className="md:col-span-2">
             <input
@@ -584,11 +595,11 @@ export default function BranchInventoryPanel({
             ? "← Use catalogue product"
             : "+ Manual item not in catalogue"}
         </button>
-      </form>
+      </form> : null}
       {message ? (
         <p className="mt-3 text-sm text-amber-200">{message}</p>
       ) : null}
-      {pendingStock.some((entry) => entry.status === "APPROVED") ? (
+      {view === "DELIVERIES" && pendingStock.some((entry) => entry.status === "APPROVED") ? (
         <section className="mt-5 rounded-2xl border border-cyan-400/25 bg-cyan-950/15 p-4">
           <h3 className="font-semibold text-cyan-100">
             Expected deliveries — waiting acceptance
@@ -660,7 +671,7 @@ export default function BranchInventoryPanel({
           </div>
         </section>
       ) : null}
-      {pendingStock.some((entry) => entry.status === "PENDING") ? (
+      {view === "DELIVERIES" && pendingStock.some((entry) => entry.status === "PENDING") ? (
         <section className="mt-5 rounded-2xl border border-amber-400/25 bg-amber-950/10 p-4">
           <h3 className="font-semibold text-amber-100">
             Staff restock requests
@@ -701,7 +712,7 @@ export default function BranchInventoryPanel({
           </div>
         </section>
       ) : null}
-      {pendingDeductionRequests.length ? (
+      {view === "DELIVERIES" && pendingDeductionRequests.length ? (
         <section className="mt-5 rounded-2xl border border-rose-400/30 bg-rose-950/10 p-4">
           <h3 className="font-semibold text-rose-100">Stock deductions awaiting approval</h3>
           <p className="mt-1 text-sm text-slate-400">Approving deducts stock and records the approved reason in the product audit trail.</p>
@@ -724,7 +735,7 @@ export default function BranchInventoryPanel({
           </div>
         </section>
       ) : null}
-      {pendingStockTakes.length ? (
+      {view === "DELIVERIES" && pendingStockTakes.length ? (
         <section className="mt-5 rounded-2xl border border-violet-400/25 bg-violet-950/10 p-4">
           <h3 className="font-semibold text-violet-100">
             Weekly stock takes awaiting review
@@ -768,7 +779,7 @@ export default function BranchInventoryPanel({
           ))}
         </section>
       ) : null}
-      {pendingStock.some(
+      {view === "DELIVERIES" && pendingStock.some(
         (entry) =>
           entry.status === "REJECTED" && entry.note?.includes("Staff dispute:"),
       ) ? (
@@ -800,6 +811,7 @@ export default function BranchInventoryPanel({
           </div>
         </section>
       ) : null}
+      {view === "AVAILABLE" ? <>
       <div className="mt-5 grid gap-3 md:grid-cols-3">
         <div className="rounded-xl bg-slate-950/70 p-3 text-sm">
           Items in stock{" "}
@@ -834,6 +846,12 @@ export default function BranchInventoryPanel({
           </strong>
         </div>
       </div>
+      <input
+        value={inventoryQuery}
+        onChange={(event) => setInventoryQuery(event.target.value)}
+        placeholder="Search available stock by product name or SKU"
+        className="mt-5 w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm"
+      />
       <div className="mt-5 overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-white/10 text-xs uppercase tracking-wide text-slate-400">
@@ -847,7 +865,7 @@ export default function BranchInventoryPanel({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {visibleRows.map((row) => (
               <>
                 <tr key={row.id} className="border-b border-white/5">
                   <td className="py-3 font-medium text-white">
@@ -954,16 +972,28 @@ export default function BranchInventoryPanel({
                 </tr>
               </>
             ))}
-            {!rows.length ? (
+            {!visibleRows.length ? (
               <tr>
                 <td colSpan={6} className="py-6 text-center text-slate-400">
-                  No stock has been received into this branch yet.
+                  {rows.length ? "No available stock matches that search." : "No stock has been received into this branch yet."}
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
       </div>
+      </> : null}
+      {view === "HISTORY" ? <section className="mt-5 rounded-2xl border border-cyan-400/20 bg-slate-950/50 p-4">
+        <h3 className="font-semibold text-cyan-100">Recent stock history</h3>
+        <p className="mt-1 text-sm text-slate-400">Latest deliveries, corrections, transfers and receipt deductions for this branch.</p>
+        <div className="mt-3 space-y-2">
+          {movements.map((movement) => <div key={movement.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/80 px-3 py-2 text-sm">
+            <div><strong className="text-white">{movement.product.name}</strong><span className="text-slate-400"> · {movement.product.sku}</span><p className="text-xs text-slate-400">{new Date(movement.createdAt).toLocaleString("en-KE")} · {movement.type.replaceAll("_", " ")}{movement.reference ? ` · ${movement.reference}` : movement.note ? ` · ${movement.note}` : ""}</p></div>
+            <span className={movement.quantityDelta < 0 ? "font-semibold text-rose-300" : "font-semibold text-emerald-300"}>{movement.quantityDelta > 0 ? "+" : ""}{movement.quantityDelta} pieces</span>
+          </div>)}
+          {!movements.length ? <p className="text-sm text-slate-400">No stock movements recorded yet.</p> : null}
+        </div>
+      </section> : null}
     </section>
   );
 }

@@ -26,6 +26,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
   const [correctionItems, setCorrectionItems] = useState<Record<string, Array<{ productId: string; quantity: string; originalProductId?: string }>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [view, setView] = useState<"ACTION" | "HISTORY">("ACTION");
 
   async function review(check: Check, action: "ACCEPT" | "REJECT", productIds: string[]) {
     if (!productIds.length) {
@@ -104,7 +105,8 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
   }
 
   const outstanding = liveChecks.filter((check) => check.status !== "MATCHED");
-  if (!outstanding.length) return <p className="mt-4 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">All recorded branch receipts are matched to the stock deducted.</p>;
+  const acceptedHistory = liveChecks.filter((check) => check.status === "MATCHED" && check.review?.status === "ACCEPTED");
+  const visibleChecks = view === "ACTION" ? outstanding : acceptedHistory;
   return <div className="receipt-stock-review-panel mt-4 min-w-0 space-y-3 overflow-x-hidden">
     <style>{`
       .receipt-stock-review-panel .grid { min-width: 0; }
@@ -120,8 +122,13 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
         }
       }
     `}</style>
-    {message ? <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{message}</p> : null}
-    {outstanding.slice(0, 20).map((check) => {
+    <div className="flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-950/60 p-2">
+      <button type="button" onClick={() => setView("ACTION")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "ACTION" ? "bg-amber-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Needs action ({outstanding.length})</button>
+      <button type="button" onClick={() => setView("HISTORY")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "HISTORY" ? "bg-cyan-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Accepted history ({acceptedHistory.length})</button>
+    </div>
+    {message ? <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">{message}</p> : null}
+    {!visibleChecks.length ? <p className="rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">{view === "ACTION" ? "All recorded branch receipts are matched to the stock deducted." : "No corrected deductions have been accepted yet."}</p> : null}
+    {visibleChecks.slice(0, 50).map((check) => {
       const isOpen = openId === check.id;
       const reviewedProductIds = new Set(check.review?.status === "ACKNOWLEDGED" ? [] : check.review?.items.map((item) => item.productId) ?? []);
       const remainingProducts = check.allocatedProductItems.filter((item) => !reviewedProductIds.has(item.productId));
