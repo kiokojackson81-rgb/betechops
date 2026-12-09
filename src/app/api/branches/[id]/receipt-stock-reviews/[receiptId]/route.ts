@@ -69,7 +69,10 @@ export async function PATCH(
           return tx.branchReceiptStockReview.update({
             where: { id: existing.id },
             data: {
-              status: "ACCEPTED",
+              // Saving a correction must not itself approve it. Keep it in the
+              // standard review queue so an administrator can inspect and
+              // explicitly accept the corrected deduction.
+              status: "ACKNOWLEDGED",
               note: correctionNote,
               reviewedById: actorId,
               reviewedAt: new Date(),
@@ -83,7 +86,7 @@ export async function PATCH(
         return tx.branchReceiptStockReview.create({
           data: {
             shopId, receiptId, attendantId: receipt.order.attendantId ?? receipt.issuedById ?? null,
-            status: "ACCEPTED", note: correctionNote,
+            status: "ACKNOWLEDGED", note: correctionNote,
             reviewedById: actorId,
             items: { create: correctionProductIds.map((productId) => ({ productId, quantity: targetByProduct.get(productId)!, action: "ACCEPTED" })) },
           },

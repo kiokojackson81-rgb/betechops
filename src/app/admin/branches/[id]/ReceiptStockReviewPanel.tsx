@@ -18,6 +18,7 @@ type Check = {
 type Product = { id: string; name: string; sku: string };
 
 export default function ReceiptStockReviewPanel({ branchId, checks, products }: { branchId: string; checks: Check[]; products: Product[] }) {
+  const [liveChecks, setLiveChecks] = useState(checks);
   const [openId, setOpenId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [selectedProducts, setSelectedProducts] = useState<Record<string, string[]>>({});
@@ -72,12 +73,29 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
       const responseBody = await response.text();
       const payload = responseBody ? (() => { try { return JSON.parse(responseBody) as { error?: string }; } catch { return null; } })() : null;
       if (!response.ok) throw new Error(payload?.error || `Could not correct stock deduction (HTTP ${response.status}).`);
-      window.location.reload();
+      const correctedProductItems = items
+        .filter((item) => item.quantity > 0)
+        .map((item) => ({
+          productId: item.productId,
+          name: products.find((product) => product.id === item.productId)?.name ?? "Stock item",
+          quantity: item.quantity,
+        }));
+      setLiveChecks((current) => current.map((currentCheck) => currentCheck.id === check.id ? {
+        ...currentCheck,
+        allocatedUnits: correctedProductItems.reduce((total, item) => total + item.quantity, 0),
+        allocatedItems: correctedProductItems.map((item) => `${item.name} × ${item.quantity}`).join(", ") || "No stock deducted",
+        allocatedProductItems: correctedProductItems,
+        status: "REVIEW",
+        review: { status: "ACKNOWLEDGED", note: `Admin corrected receipt deduction: ${note}`, acknowledgedAt: null, items: [] },
+      } : currentCheck));
+      setCorrectingId(null);
+      setOpenId(check.id);
+      setMessage("Corrected deduction saved. Review the updated items and accept the deduction when ready.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not correct stock deduction"); }
     finally { setBusyId(null); }
   }
 
-  const outstanding = checks.filter((check) => check.status !== "MATCHED");
+  const outstanding = liveChecks.filter((check) => check.status !== "MATCHED");
   if (!outstanding.length) return <p className="mt-4 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">All recorded branch receipts are matched to the stock deducted.</p>;
   return <div className="receipt-stock-review-panel mt-4 min-w-0 space-y-3 overflow-x-hidden">
     <style>{`
@@ -111,7 +129,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
             <button type="button" onClick={() => setOpenId(isOpen ? null : check.id)} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-sm font-semibold text-cyan-200">{isOpen ? "Close preview" : "Preview"}</button>
           </div>
         </div>
-        {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.review.status === "ACKNOWLEDGED" ? "Staff submitted a corrected deduction. Review and accept it below." : check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note ? ` Reason: ${check.review.note}` : ""}</p> : null}
+        {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.review.status === "ACKNOWLEDGED" ? "Corrected deduction is ready for your final review and acceptance below." : check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note ? ` Reason: ${check.review.note}` : ""}</p> : null}
         {isOpen ? <div className="mt-3 grid gap-3 rounded-lg border border-white/10 bg-slate-900 p-3 md:grid-cols-2">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Printed receipt · {check.expectedUnits} units</p><p className="mt-1 text-sm text-white">{check.expectedItems}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Stock deducted · {check.allocatedUnits} units</p><p className="mt-1 text-sm text-white">{check.allocatedItems}</p></div>
