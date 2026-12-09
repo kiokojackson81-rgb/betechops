@@ -23,7 +23,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [selectedProducts, setSelectedProducts] = useState<Record<string, string[]>>({});
   const [correctingId, setCorrectingId] = useState<string | null>(null);
-  const [correctionItems, setCorrectionItems] = useState<Record<string, Array<{ productId: string; quantity: string }>>>({});
+  const [correctionItems, setCorrectionItems] = useState<Record<string, Array<{ productId: string; quantity: string; originalProductId?: string }>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -60,11 +60,19 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
 
   function openCorrection(check: Check) {
     setCorrectingId(check.id);
-    setCorrectionItems((current) => current[check.id] ? current : ({ ...current, [check.id]: check.allocatedProductItems.map((item) => ({ productId: item.productId, quantity: String(item.quantity) })) }));
+    setCorrectionItems((current) => current[check.id] ? current : ({ ...current, [check.id]: check.allocatedProductItems.map((item) => ({ productId: item.productId, quantity: String(item.quantity), originalProductId: item.productId })) }));
   }
   async function saveCorrection(check: Check) {
-    const items = (correctionItems[check.id] ?? []).map((item) => ({ productId: item.productId, quantity: Number(item.quantity) }));
-    if (!items.length || items.some((item) => !item.productId || !Number.isInteger(item.quantity) || item.quantity < 0)) { setMessage("Enter a whole corrected quantity of zero or more for every stock item."); return; }
+    const enteredItems = correctionItems[check.id] ?? [];
+    if (!enteredItems.length || enteredItems.some((item) => !item.productId || !Number.isInteger(Number(item.quantity)) || Number(item.quantity) < 0)) { setMessage("Enter a whole corrected quantity of zero or more for every stock item."); return; }
+    // When a selector is changed, include zero for the replaced line so its
+    // original stock deduction is restored as part of this correction.
+    const quantitiesByProduct = new Map<string, number>();
+    for (const item of enteredItems) quantitiesByProduct.set(item.productId, (quantitiesByProduct.get(item.productId) ?? 0) + Number(item.quantity));
+    for (const item of enteredItems) {
+      if (item.originalProductId && item.originalProductId !== item.productId && !quantitiesByProduct.has(item.originalProductId)) quantitiesByProduct.set(item.originalProductId, 0);
+    }
+    const items = [...quantitiesByProduct].map(([productId, quantity]) => ({ productId, quantity }));
     const note = notes[check.id]?.trim() || "";
     if (note.length < 5) { setMessage("Explain why the stock deduction was corrected."); return; }
     setBusyId(check.id); setMessage(null);

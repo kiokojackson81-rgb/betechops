@@ -56,8 +56,12 @@ export async function PATCH(
       if (data.data.action !== "ADJUST" && !productIds.length) throw new Error("Select at least one deducted product to review.");
       if (data.data.action === "ADJUST") {
         const targetByProduct = new Map((data.data.items ?? []).map((item) => [item.productId, item.quantity]));
-        const omittedDeduction = [...deductedByProduct.keys()].find((productId) => !targetByProduct.has(productId));
-        if (omittedDeduction) throw new Error("Keep every deducted product in the correction list, even when its corrected quantity is zero.");
+        // Older correction forms could replace a selection without sending the
+        // original product back as quantity zero. Treat every omitted existing
+        // deduction as zero so the previous product is restored reliably.
+        for (const productId of deductedByProduct.keys()) {
+          if (!targetByProduct.has(productId)) targetByProduct.set(productId, 0);
+        }
         const correctionProductIds = [...targetByProduct.keys()];
         const validProducts = await tx.product.count({ where: { id: { in: correctionProductIds } } });
         if (validProducts !== correctionProductIds.length) throw new Error("One selected correction product no longer exists in the catalogue.");
