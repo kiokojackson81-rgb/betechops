@@ -18,8 +18,8 @@ type Check = {
 type Product = { id: string; name: string; sku: string };
 
 // These two receipts were created solely while testing the branch review flow.
-// Keep their audit records, but do not show them in the operational history.
-const hiddenTestReceiptNumbers = new Set(["BETECH2026120223061", "BETECH2026120246173"]);
+// A permanent-delete control is deliberately limited to these exact records.
+const testReceiptIds = new Set(["cmx62ew150005jm08zt5epead", "cmx5t1l010007jn086jrzt32y"]);
 
 export default function ReceiptStockReviewPanel({ branchId, checks, products }: { branchId: string; checks: Check[]; products: Product[] }) {
   const [liveChecks, setLiveChecks] = useState(checks);
@@ -84,6 +84,23 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
     }
   }
 
+  async function deleteTestReceipt(check: Check) {
+    if (!window.confirm(`Permanently delete test receipt ${check.number} and its linked test sale? This cannot be undone.`)) return;
+    setBusyId(check.id);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/receipts/${encodeURIComponent(check.id)}`, { method: "DELETE", credentials: "same-origin" });
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) throw new Error(payload?.error || "Could not permanently delete test receipt.");
+      setLiveChecks((current) => current.filter((currentCheck) => currentCheck.id !== check.id));
+      setMessage(`${check.number} was permanently deleted.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not permanently delete test receipt.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function openCorrection(check: Check) {
     setCorrectingId(check.id);
     setCorrectionItems((current) => current[check.id] ? current : ({ ...current, [check.id]: check.allocatedProductItems.map((item) => ({ productId: item.productId, quantity: String(item.quantity), originalProductId: item.productId })) }));
@@ -130,7 +147,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
   }
 
   const outstanding = liveChecks.filter((check) => check.status !== "MATCHED");
-  const acceptedHistory = liveChecks.filter((check) => check.status === "MATCHED" && check.review?.status === "ACCEPTED" && !hiddenTestReceiptNumbers.has(check.number));
+  const acceptedHistory = liveChecks.filter((check) => check.status === "MATCHED" && check.review?.status === "ACCEPTED");
   const visibleChecks = view === "ACTION" ? outstanding : acceptedHistory;
   return <div className="receipt-stock-review-panel mt-4 min-w-0 space-y-3 overflow-x-hidden">
     <style>{`
@@ -168,6 +185,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setOpenId(isOpen ? null : check.id)} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-sm font-semibold text-cyan-200">{isOpen ? "Close preview" : "Preview"}</button>
             {view === "HISTORY" && check.review?.status === "ACCEPTED" ? <button type="button" disabled={busyId === check.id} onClick={() => void reopenAcceptedDeduction(check)} className="rounded-lg border border-amber-300/50 px-3 py-1.5 text-sm font-semibold text-amber-100 disabled:opacity-50">Reopen & restore stock</button> : null}
+            {view === "HISTORY" && testReceiptIds.has(check.id) ? <button type="button" disabled={busyId === check.id} onClick={() => void deleteTestReceipt(check)} className="rounded-lg border border-rose-400/50 px-3 py-1.5 text-sm font-semibold text-rose-200 disabled:opacity-50">Delete test receipt</button> : null}
           </div>
         </div>
         {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.review.status === "ACKNOWLEDGED" ? "Corrected deduction is ready for your final review and acceptance below." : check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note ? ` Reason: ${check.review.note}` : ""}</p> : null}
