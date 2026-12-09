@@ -47,6 +47,7 @@ export default function BranchInventoryPanel({
   initialRows,
   products,
   movements,
+  lowStockProductIds,
   pendingStock,
   pendingStockTakes,
   pendingDeductionRequests,
@@ -55,6 +56,7 @@ export default function BranchInventoryPanel({
   initialRows: Row[];
   products: Product[];
   movements: Movement[];
+  lowStockProductIds: string[];
   pendingStock: PendingStock[];
   pendingStockTakes: Array<{
     id: string;
@@ -92,7 +94,7 @@ export default function BranchInventoryPanel({
   const [buyingPrice, setBuyingPrice] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
   const [editingCataloguePrices, setEditingCataloguePrices] = useState(false);
-  const [view, setView] = useState<"AVAILABLE" | "DELIVERIES" | "HISTORY">("AVAILABLE");
+  const [view, setView] = useState<"AVAILABLE" | "LOW_STOCK" | "DELIVERIES" | "HISTORY">("AVAILABLE");
   const [inventoryQuery, setInventoryQuery] = useState("");
   const [pendingQuantityEdits, setPendingQuantityEdits] = useState<Record<string, string>>(() =>
     Object.fromEntries(pendingStock.map((entry) => [entry.id, String(entry.quantity)])),
@@ -103,6 +105,7 @@ export default function BranchInventoryPanel({
   const visibleRows = normalizedInventoryQuery
     ? rows.filter((row) => `${row.product.name} ${row.product.sku}`.toLowerCase().includes(normalizedInventoryQuery))
     : rows;
+  const lowStockRows = rows.filter((row) => lowStockProductIds.includes(row.product.id));
   const normaliseProduct = (value: string) =>
     value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const loadProductForStock = (product: Product) => {
@@ -409,6 +412,7 @@ export default function BranchInventoryPanel({
       </div>
       <div className="mt-5 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-950/60 p-2">
         <button type="button" onClick={() => setView("AVAILABLE")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "AVAILABLE" ? "bg-emerald-400 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Available stock ({rows.length})</button>
+        <button type="button" onClick={() => setView("LOW_STOCK")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "LOW_STOCK" ? "bg-rose-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Low stock ({lowStockRows.length})</button>
         <button type="button" onClick={() => setView("DELIVERIES")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "DELIVERIES" ? "bg-amber-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Deliveries & approvals ({pendingStock.length + pendingDeductionRequests.length + pendingStockTakes.length})</button>
         <button type="button" onClick={() => setView("HISTORY")} className={`rounded-lg px-3 py-2 text-sm font-semibold ${view === "HISTORY" ? "bg-cyan-300 text-slate-950" : "text-slate-300 hover:bg-white/5"}`}>Stock history</button>
       </div>
@@ -811,6 +815,22 @@ export default function BranchInventoryPanel({
           </div>
         </section>
       ) : null}
+      {view === "LOW_STOCK" ? <section className="mt-5 rounded-2xl border border-rose-400/30 bg-rose-950/10 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-rose-100">Low-stock restock queue</h3>
+            <p className="mt-1 text-sm text-slate-400">Only products with 1 or fewer units remaining that have already sold from this branch are shown. Items that have not sold are not flagged for restocking.</p>
+          </div>
+          <span className="rounded-lg bg-rose-400/15 px-3 py-1 text-sm font-semibold text-rose-200">{lowStockRows.length} need attention</span>
+        </div>
+        <div className="mt-3 space-y-2">
+          {lowStockRows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-3 text-sm">
+            <div><strong className="text-white">{row.product.name}</strong><span className="text-slate-400"> · {row.product.sku}</span><p className="mt-1 text-rose-200">Only {row.quantity} {row.quantity === 1 ? "unit" : "units"} left</p></div>
+            <button type="button" disabled={saving} onClick={() => { setView("AVAILABLE"); loadProductForStock(row.product); }} className="rounded-lg bg-emerald-400 px-3 py-2 font-semibold text-slate-950 disabled:opacity-50">Restock</button>
+          </div>)}
+          {!lowStockRows.length ? <p className="rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">No sold products are at 1 unit or below.</p> : null}
+        </div>
+      </section> : null}
       {view === "AVAILABLE" ? <>
       <input
         value={inventoryQuery}

@@ -40,6 +40,7 @@ export default async function BranchWorkspacePage({
     receiptLedger,
     approvedLossMovements,
     receiptStockReviews,
+    soldBranchProducts,
   ] = await Promise.all([
     prisma.order.aggregate({
       where: { shopId: branch.id, createdAt: { gte: startOfToday } },
@@ -132,12 +133,22 @@ export default async function BranchWorkspacePage({
       where: { shopId: branch.id },
       select: { receiptId: true, status: true, note: true, acknowledgedAt: true, items: { select: { productId: true, action: true } } },
     }),
+    prisma.branchStockMovement.findMany({
+      where: { shopId: branch.id, type: "SALE" },
+      select: { productId: true },
+      distinct: ["productId"],
+      take: 5000,
+    }),
   ]);
   const receiptAllocationMovements = await prisma.branchStockMovement.findMany({
     where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } },
     select: { productId: true, quantityDelta: true, reference: true, product: { select: { name: true } } },
     take: 5000,
   });
+  const soldBranchProductIds = new Set(soldBranchProducts.map((movement) => movement.productId));
+  const lowStockProductIds = inventory
+    .filter((row) => row.quantity <= 1 && soldBranchProductIds.has(row.product.id))
+    .map((row) => row.product.id);
   const salesSummary = soldItems.reduce(
     (summary, item) => {
       const quantity = item.quantity;
@@ -163,7 +174,7 @@ export default async function BranchWorkspacePage({
       units: summary.units + row.quantity,
       cost: summary.cost + row.quantity * Number(row.product.lastBuyingPrice ?? 0),
       sellingValue: summary.sellingValue + row.quantity * Number(row.product.sellingPrice),
-      lowStockProducts: summary.lowStockProducts + (row.quantity <= row.minStockLevel ? 1 : 0),
+      lowStockProducts: summary.lowStockProducts + (lowStockProductIds.includes(row.product.id) ? 1 : 0),
     }),
     { units: 0, cost: 0, sellingValue: 0, lowStockProducts: 0 },
   );
@@ -337,6 +348,7 @@ export default async function BranchWorkspacePage({
         initialRows={inventory}
         products={products}
         movements={movements}
+        lowStockProductIds={lowStockProductIds}
         pendingStock={pendingStock}
         pendingStockTakes={pendingStockTakes.map((take) => ({
           id: take.id,
