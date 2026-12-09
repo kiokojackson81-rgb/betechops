@@ -17,6 +17,10 @@ type Check = {
 
 type Product = { id: string; name: string; sku: string };
 
+// These two receipts were created solely while testing the branch review flow.
+// Keep their audit records, but do not show them in the operational history.
+const hiddenTestReceiptNumbers = new Set(["BETECH2026120223061", "BETECH2026120246173"]);
+
 export default function ReceiptStockReviewPanel({ branchId, checks, products }: { branchId: string; checks: Check[]; products: Product[] }) {
   const [liveChecks, setLiveChecks] = useState(checks);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -126,7 +130,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
   }
 
   const outstanding = liveChecks.filter((check) => check.status !== "MATCHED");
-  const acceptedHistory = liveChecks.filter((check) => check.status === "MATCHED" && check.review?.status === "ACCEPTED");
+  const acceptedHistory = liveChecks.filter((check) => check.status === "MATCHED" && check.review?.status === "ACCEPTED" && !hiddenTestReceiptNumbers.has(check.number));
   const visibleChecks = view === "ACTION" ? outstanding : acceptedHistory;
   return <div className="receipt-stock-review-panel mt-4 min-w-0 space-y-3 overflow-x-hidden">
     <style>{`
