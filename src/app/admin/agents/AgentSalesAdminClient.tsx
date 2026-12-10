@@ -45,6 +45,7 @@ type AdminSaleRow = {
 type ReceiptProcessor = { id: string; name: string | null; email: string | null };
 
 const terminalReasons = [
+  "Suspected fraud",
   "Fraudulent sale",
   "Uncooperative customer",
   "Duplicate order",

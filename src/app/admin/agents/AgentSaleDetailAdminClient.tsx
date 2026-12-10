@@ -39,6 +39,7 @@ type SaleDetail = {
 };
 
 const terminalReasons = [
+  "Suspected fraud",
   "Fraudulent sale",
   "Uncooperative customer",
   "Duplicate order",
