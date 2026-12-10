@@ -44,6 +44,14 @@ type AdminSaleRow = {
 
 type ReceiptProcessor = { id: string; name: string | null; email: string | null };
 
+const terminalReasons = [
+  "Fraudulent sale",
+  "Uncooperative customer",
+  "Duplicate order",
+  "Customer cancelled",
+  "Incorrect customer or product details",
+] as const;
+
 const money = (value: number) =>
   new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(value || 0);
 
@@ -122,6 +130,8 @@ export default function AgentSalesAdminClient({
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [terminalAction, setTerminalAction] = useState<{ saleId: string; status: "rejected" | "cancelled" } | null>(null);
+  const [terminalReason, setTerminalReason] = useState<string>(terminalReasons[0]);
   const [, startTransition] = useTransition();
 
   const allSelected = sales.length > 0 && selectedIds.length === sales.length;
@@ -150,23 +160,16 @@ export default function AgentSalesAdminClient({
     startTransition(() => router.refresh());
   }
 
-  function askTerminalReason(status: "rejected" | "cancelled") {
-    const label = status === "rejected" ? "rejecting" : "cancelling";
-    const reason = window.prompt(
-      `Reason for ${label} this sale (examples: Fraudulent sale, Uncooperative customer, Duplicate order, Customer cancelled, Incorrect details):`,
-    );
-    if (reason === null) return null;
-    if (reason.trim().length < 3) {
-      window.alert("Enter a clear reason of at least 3 characters.");
-      return null;
-    }
-    return reason.trim();
+  function openTerminalReason(saleId: string, status: "rejected" | "cancelled") {
+    setTerminalReason(terminalReasons[0]);
+    setTerminalAction({ saleId, status });
   }
 
-  async function rejectOrCancel(saleId: string, status: "rejected" | "cancelled") {
-    const reason = askTerminalReason(status);
-    if (!reason) return;
-    await patchStatus(saleId, status, { reason });
+  async function confirmTerminalAction() {
+    if (!terminalAction || !terminalReason) return;
+    const action = terminalAction;
+    setTerminalAction(null);
+    await patchStatus(action.saleId, action.status, { reason: terminalReason });
   }
 
   async function assignProcessor(saleId: string, processorId: string) {
@@ -687,7 +690,7 @@ export default function AgentSalesAdminClient({
                                 ) : null}
                                 {canMoveTo(sale.status, "rejected") ? (
                                   <button
-                                    onClick={() => void rejectOrCancel(sale.id, "rejected")}
+                                    onClick={() => openTerminalReason(sale.id, "rejected")}
                                     disabled={busy !== null}
                                     className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-2 text-sm font-semibold text-rose-100 disabled:opacity-60"
                                   >
@@ -696,7 +699,7 @@ export default function AgentSalesAdminClient({
                                 ) : null}
                                 {canMoveTo(sale.status, "cancelled") ? (
                                   <button
-                                    onClick={() => void rejectOrCancel(sale.id, "cancelled")}
+                                    onClick={() => openTerminalReason(sale.id, "cancelled")}
                                     disabled={busy !== null}
                                     className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 disabled:opacity-60"
                                   >
@@ -945,7 +948,7 @@ export default function AgentSalesAdminClient({
                         ) : null}
                         {canMoveTo(sale.status, "rejected") ? (
                           <button
-                            onClick={() => void rejectOrCancel(sale.id, "rejected")}
+                            onClick={() => openTerminalReason(sale.id, "rejected")}
                             disabled={busy !== null}
                             className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm font-semibold text-rose-100 disabled:opacity-60"
                           >
@@ -954,7 +957,7 @@ export default function AgentSalesAdminClient({
                         ) : null}
                         {canMoveTo(sale.status, "cancelled") ? (
                           <button
-                            onClick={() => void rejectOrCancel(sale.id, "cancelled")}
+                            onClick={() => openTerminalReason(sale.id, "cancelled")}
                             disabled={busy !== null}
                             className="rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-200 disabled:opacity-60"
                           >
@@ -981,6 +984,33 @@ export default function AgentSalesAdminClient({
       {selectedSales.length ? (
         <div className="rounded-[24px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-400">
           Bulk actions currently apply to the {selectedSales.length} selected sales shown in this queue.
+        </div>
+      ) : null}
+
+      {terminalAction ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4" role="dialog" aria-modal="true" aria-labelledby="terminal-reason-title">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl">
+            <h2 id="terminal-reason-title" className="text-lg font-semibold text-white">
+              {terminalAction.status === "rejected" ? "Reject sale" : "Cancel sale"}
+            </h2>
+            <p className="mt-2 text-sm text-slate-400">Choose the reason that the agent should receive by SMS.</p>
+            <label className="mt-5 block text-sm font-medium text-slate-200">
+              Reason
+              <select
+                value={terminalReason}
+                onChange={(event) => setTerminalReason(event.target.value)}
+                className="mt-2 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-slate-100"
+              >
+                {terminalReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+              </select>
+            </label>
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setTerminalAction(null)} className="rounded-xl border border-white/10 px-4 py-2 text-sm text-slate-200">Back</button>
+              <button type="button" onClick={() => void confirmTerminalAction()} className="rounded-xl bg-rose-400 px-4 py-2 text-sm font-semibold text-slate-950">
+                Confirm {terminalAction.status === "rejected" ? "rejection" : "cancellation"}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>
