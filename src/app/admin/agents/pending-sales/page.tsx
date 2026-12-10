@@ -3,7 +3,7 @@ import Link from "next/link";
 import AgentSalesAdminClient from "@/app/admin/agents/AgentSalesAdminClient";
 import AgentOpsSectionNav from "@/app/admin/agents/_components/AgentOpsSectionNav";
 import { auth } from "@/lib/auth";
-import { getAdminAgentSales } from "@/lib/agents/sales";
+import { getAdminAgentSales, listEligibleAgentSaleProcessors } from "@/lib/agents/sales";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export default async function AdminAgentPendingSalesPage({
                 : queue === "cancelled"
                   ? ["cancelled", "rejected"]
                   : undefined;
-  const [sales, baseSales, agents] = await Promise.all([
+  const [sales, baseSales, agents, processors] = await Promise.all([
     getAdminAgentSales({
       q: params.q?.trim() || undefined,
       status: params.status?.trim() || undefined,
@@ -67,6 +67,7 @@ export default async function AdminAgentPendingSalesPage({
       include: { user: { select: { id: true, name: true, email: true } } },
       orderBy: { createdAt: "desc" },
     }),
+    listEligibleAgentSaleProcessors(),
   ]);
 
   const preparedSales = sales.map((sale) => ({
@@ -270,7 +271,7 @@ export default async function AdminAgentPendingSalesPage({
         </form>
       </section>
 
-      <AgentSalesAdminClient sales={pagedSales} />
+      <AgentSalesAdminClient sales={pagedSales} processors={processors} />
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] border border-white/10 bg-[linear-gradient(180deg,rgba(15,23,42,.9),rgba(2,6,23,.95))] px-5 py-4 text-sm text-slate-300">
         <div>

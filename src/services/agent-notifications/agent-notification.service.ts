@@ -333,7 +333,11 @@ export async function notifyAgentSaleSubmitted(saleId: string) {
   });
 }
 
-export async function notifyAgentSaleStatusChanged(saleId: string, status: string) {
+export async function notifyAgentSaleStatusChanged(
+  saleId: string,
+  status: string,
+  options?: { reason?: string | null },
+) {
   const sale = await loadAgentSaleNotificationContext(saleId);
   const agent = requireSaleAgentProfile(sale);
   if (!sale || !agent) return [];
@@ -356,13 +360,15 @@ export async function notifyAgentSaleStatusChanged(saleId: string, status: strin
 
   if (normalizedStatus === "rejected" || normalizedStatus === "cancelled") {
     const label = normalizedStatus === "rejected" ? "rejected" : "cancelled";
+    const reason = String(options?.reason || "").trim();
+    const reasonText = reason ? ` Reason: ${reason}.` : "";
     return dispatchAgentNotifications(agent, `sale_${label}`, {
-      sms: `Hello ${agentName}, your submitted sale was ${label}. Sale Ref: ${reference}. Customer: ${sale.customerName}. Please contact support if you need clarification.`,
+      sms: `Hello ${agentName}, your submitted sale was ${label}. Sale Ref: ${reference}. Customer: ${sale.customerName}.${reasonText} Please contact support if you need clarification.`,
       emailSubject: `Your agent sale was ${label}`,
       emailTitle: `Agent sale ${label}`,
       emailIntro: `Hello ${agentName},`,
-      emailHtml: `<p>Your submitted sale was ${escapeHtml(label)}.</p><p><strong>Sale Ref:</strong> ${escapeHtml(reference)}<br /><strong>Customer:</strong> ${escapeHtml(sale.customerName)}</p><p>Please contact support if you need clarification.</p>`,
-      emailText: `Your submitted sale was ${label}. Sale Ref: ${reference}. Customer: ${sale.customerName}. Please contact support if you need clarification.`,
+      emailHtml: `<p>Your submitted sale was ${escapeHtml(label)}.</p><p><strong>Sale Ref:</strong> ${escapeHtml(reference)}<br /><strong>Customer:</strong> ${escapeHtml(sale.customerName)}${reason ? `<br /><strong>Reason:</strong> ${escapeHtml(reason)}` : ""}</p><p>Please contact support if you need clarification.</p>`,
+      emailText: `Your submitted sale was ${label}. Sale Ref: ${reference}. Customer: ${sale.customerName}.${reasonText} Please contact support if you need clarification.`,
       ctaLabel: "View your sales",
       ctaUrl: getPortalLink("/sales"),
     });

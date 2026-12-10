@@ -19,7 +19,9 @@ export async function PATCH(
     const sale = await updateAgentSaleStatus(id, body, { email: user?.email ?? null, userId: user?.id ?? null });
     const status = String(body?.status || "").trim().toLowerCase();
     if (["processing", "rejected", "cancelled"].includes(status)) {
-      void notifyAgentSaleStatusChanged(sale.id, status).catch((error) => {
+      void notifyAgentSaleStatusChanged(sale.id, status, {
+        reason: typeof body?.reason === "string" ? body.reason : null,
+      }).catch((error) => {
         console.error("[agent notify] failed to send sale status notification", {
           saleId: sale.id,
           status,

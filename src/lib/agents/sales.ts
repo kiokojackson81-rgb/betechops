@@ -135,6 +135,7 @@ const agentSaleStatusUpdateSchema = z.object({
   ]),
   amountPaid: z.coerce.number().nonnegative("Amount paid cannot be negative.").optional(),
   mpesaReference: z.string().trim().optional().nullable(),
+  reason: z.string().trim().min(3, "Provide a reason for rejecting or cancelling this sale.").max(500).optional(),
 });
 
 const agentSaleReceiptSchema = z.object({
@@ -847,6 +848,68 @@ export function parseAgentSaleStatusInput(body: unknown) {
 
 export function parseAgentSaleReceiptInput(body: unknown) {
   return agentSaleReceiptSchema.parse(body);
+}
+
+export async function listEligibleAgentSaleProcessors() {
+  return prisma.user.findMany({
+    where: {
+      isActive: true,
+      attendantCategory: { in: ["DIRECT_SALES_OPS", "MARKETING_OPS"] },
+    },
+    select: { id: true, name: true, email: true },
+    orderBy: [{ name: "asc" }, { email: "asc" }],
+  });
+}
+
+export async function reassignAgentSaleProcessor(
+  saleId: string,
+  processorId: string,
+  actor?: { userId?: string | null; email?: string | null },
+) {
+  const normalizedProcessorId = cleanOptional(processorId);
+  if (!normalizedProcessorId) throw new Error("Choose an eligible receipt-creating employee.");
+
+  return prisma.$transaction(async (tx) => {
+    const [sale, processor] = await Promise.all([
+      tx.agentSale.findUnique({ where: { id: saleId } }),
+      tx.user.findFirst({
+        where: {
+          id: normalizedProcessorId,
+          isActive: true,
+          attendantCategory: { in: ["DIRECT_SALES_OPS", "MARKETING_OPS"] },
+        },
+        select: { id: true, name: true, email: true },
+      }),
+    ]);
+    if (!sale) throw new Error("Agent sale not found.");
+    if (!processor) throw new Error("Choose an active employee who can create receipts.");
+
+    const previous = parseAssignmentMetadata(sale.internalAgentNotes);
+    const assignment: AssignedProcessor = {
+      processorId: processor.id,
+      processorName: cleanOptional(processor.name),
+      processorEmail: cleanOptional(processor.email),
+      assignedAt: new Date(),
+    };
+    const updated = await tx.agentSale.update({
+      where: { id: sale.id },
+      data: { internalAgentNotes: serializeInternalAgentNotes(previous.publicNotes, assignment) },
+    });
+    const summary = `Assigned processor changed from ${previous.processorName || previous.processorEmail || "Unassigned"} to ${assignment.processorName || assignment.processorEmail || "employee"}.`;
+    await createAgentSaleTimelineEntry(updated.id, "processor_reassigned", summary, actor?.userId || null, {
+      previousProcessorId: previous.processorId,
+      processorId: assignment.processorId,
+    } as Prisma.InputJsonValue, tx);
+    await createAgentAuditLog({
+      actorUserId: actor?.userId || null,
+      targetAgentId: updated.agentId,
+      saleId: updated.id,
+      eventType: "processor_reassigned",
+      summary,
+      metadata: { previousProcessorId: previous.processorId, processorId: assignment.processorId } as Prisma.InputJsonValue,
+    }, tx);
+    return updated;
+  });
 }
 
 async function createAgentActivity(agentId: string, action: string, description: string, tx: Prisma.TransactionClient = prisma) {
@@ -1782,7 +1845,11 @@ export async function updateAgentSaleStatus(
   body: unknown,
   actor?: { userId?: string | null; email?: string | null },
 ) {
-  const { status, amountPaid, mpesaReference } = parseAgentSaleStatusInput(body);
+  const { status, amountPaid, mpesaReference, reason } = parseAgentSaleStatusInput(body);
+  const terminalReason = cleanOptional(reason);
+  if (["cancelled", "rejected"].includes(status) && !terminalReason) {
+    throw new Error("Provide a reason for rejecting or cancelling this sale.");
+  }
   let result;
   try {
     result = await prisma.$transaction(async (tx) => {
@@ -1850,17 +1917,18 @@ export async function updateAgentSaleStatus(
       await createAgentActivity(
         updated.agentId,
         `sale_status_${status}`,
-        `Agent sale ${updated.id} moved to ${status} by ${actor?.email || "admin"}.`,
+        `Agent sale ${updated.id} moved to ${status} by ${actor?.email || "admin"}.${terminalReason ? ` Reason: ${terminalReason}` : ""}`,
         tx,
       );
       await createAgentSaleTimelineEntry(
         updated.id,
         status,
-        `Sale moved to ${status} by ${actor?.email || "admin"}.`,
+        `Sale moved to ${status} by ${actor?.email || "admin"}.${terminalReason ? ` Reason: ${terminalReason}` : ""}`,
         actor?.userId || null,
         {
           amountPaid: nextAmountPaid,
           mpesaReference: mpesaReference !== undefined ? cleanOptional(mpesaReference) : updated.mpesaReference,
+          reason: terminalReason,
         } as Prisma.InputJsonValue,
         tx,
       );
@@ -1870,11 +1938,12 @@ export async function updateAgentSaleStatus(
           targetAgentId: updated.agentId,
           saleId: updated.id,
           eventType: `sale_status_${status}`,
-          summary: `Agent sale ${updated.id} moved to ${status}.`,
+          summary: `Agent sale ${updated.id} moved to ${status}.${terminalReason ? ` Reason: ${terminalReason}` : ""}`,
           metadata: {
             actorEmail: actor?.email || null,
             amountPaid: nextAmountPaid,
             mpesaReference: mpesaReference !== undefined ? cleanOptional(mpesaReference) : updated.mpesaReference,
+            reason: terminalReason,
           } as Prisma.InputJsonValue,
         },
         tx,

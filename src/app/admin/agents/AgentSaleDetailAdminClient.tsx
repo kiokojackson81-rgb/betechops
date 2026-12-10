@@ -219,7 +219,7 @@ export default function AgentSaleDetailAdminClient({
 
   async function patchStatus(
     status: string,
-    extras?: { amountPaid?: number; mpesaReference?: string },
+    extras?: { amountPaid?: number; mpesaReference?: string; reason?: string },
     busyKey?: string,
   ) {
     setBusy(busyKey || `status:${status}`);
@@ -235,6 +235,19 @@ export default function AgentSaleDetailAdminClient({
       return;
     }
     startTransition(() => router.refresh());
+  }
+
+  async function rejectOrCancel(status: "rejected" | "cancelled") {
+    const label = status === "rejected" ? "rejecting" : "cancelling";
+    const reason = window.prompt(
+      `Reason for ${label} this sale (examples: Fraudulent sale, Uncooperative customer, Duplicate order, Customer cancelled):`,
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      window.alert("Enter a clear reason of at least 3 characters.");
+      return;
+    }
+    await patchStatus(status, { reason: reason.trim() });
   }
 
   async function confirmPayment() {
@@ -583,7 +596,7 @@ export default function AgentSaleDetailAdminClient({
                 ) : null}
                 {canMoveTo(sale.status, "rejected") ? (
                   <button
-                    onClick={() => patchStatus("rejected")}
+                    onClick={() => void rejectOrCancel("rejected")}
                     disabled={busy !== null}
                     className="rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm font-semibold text-rose-100 disabled:opacity-60"
                   >
@@ -592,7 +605,7 @@ export default function AgentSaleDetailAdminClient({
                 ) : null}
                 {canMoveTo(sale.status, "cancelled") ? (
                   <button
-                    onClick={() => patchStatus("cancelled")}
+                    onClick={() => void rejectOrCancel("cancelled")}
                     disabled={busy !== null}
                     className="rounded-2xl border border-white/10 px-4 py-3 text-sm text-slate-200 transition hover:border-white/20 disabled:opacity-60"
                   >

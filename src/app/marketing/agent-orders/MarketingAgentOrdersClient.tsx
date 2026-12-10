@@ -96,7 +96,7 @@ export default function MarketingAgentOrdersClient({ sales }: { sales: AgentOrde
   async function patchStatus(
     saleId: string,
     status: string,
-    extras?: { amountPaid?: number; mpesaReference?: string },
+    extras?: { amountPaid?: number; mpesaReference?: string; reason?: string },
     customBusyKey?: string,
   ) {
     const nextBusyKey = customBusyKey || `${saleId}:${status}`;
@@ -115,6 +115,19 @@ export default function MarketingAgentOrdersClient({ sales }: { sales: AgentOrde
     }
 
     startTransition(() => router.refresh());
+  }
+
+  async function rejectOrCancel(saleId: string, status: "rejected" | "cancelled") {
+    const label = status === "rejected" ? "rejecting" : "cancelling";
+    const reason = window.prompt(
+      `Reason for ${label} this order (examples: Fraudulent sale, Uncooperative customer, Duplicate order, Customer cancelled):`,
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      window.alert("Enter a clear reason of at least 3 characters.");
+      return;
+    }
+    await patchStatus(saleId, status, { reason: reason.trim() });
   }
 
   async function confirmPayment(sale: AgentOrderRow) {
@@ -293,11 +306,21 @@ export default function MarketingAgentOrdersClient({ sales }: { sales: AgentOrde
                     {canMoveTo(sale.status, "rejected") ? (
                       <button
                         type="button"
-                        onClick={() => patchStatus(sale.id, "rejected")}
+                        onClick={() => void rejectOrCancel(sale.id, "rejected")}
                         disabled={busyKey !== null}
                         className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-2 text-sm font-semibold text-rose-100 disabled:opacity-60"
                       >
                         {busyKey === `${sale.id}:rejected` ? "Saving..." : "Reject order"}
+                      </button>
+                    ) : null}
+                    {canMoveTo(sale.status, "cancelled") ? (
+                      <button
+                        type="button"
+                        onClick={() => void rejectOrCancel(sale.id, "cancelled")}
+                        disabled={busyKey !== null}
+                        className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 disabled:opacity-60"
+                      >
+                        {busyKey === `${sale.id}:cancelled` ? "Saving..." : "Cancel order"}
                       </button>
                     ) : null}
                   </div>

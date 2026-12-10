@@ -42,6 +42,8 @@ type AdminSaleRow = {
   createdAt: string;
 };
 
+type ReceiptProcessor = { id: string; name: string | null; email: string | null };
+
 const money = (value: number) =>
   new Intl.NumberFormat("en-KE", { style: "currency", currency: "KES", maximumFractionDigits: 0 }).format(value || 0);
 
@@ -109,7 +111,13 @@ function canMoveTo(status: string, nextStatus: string) {
   return false;
 }
 
-export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[] }) {
+export default function AgentSalesAdminClient({
+  sales,
+  processors,
+}: {
+  sales: AdminSaleRow[];
+  processors: ReceiptProcessor[];
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -123,7 +131,7 @@ export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[]
   async function patchStatus(
     saleId: string,
     status: string,
-    extras?: { amountPaid?: number; mpesaReference?: string },
+    extras?: { amountPaid?: number; mpesaReference?: string; reason?: string },
     busyKey?: string,
   ) {
     const nextBusyKey = busyKey || `${saleId}:${status}`;
@@ -137,6 +145,42 @@ export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[]
     if (!res.ok) {
       const payload = await res.json().catch(() => ({ error: "Unable to update sale status." }));
       window.alert(payload.error || "Unable to update sale status.");
+      return;
+    }
+    startTransition(() => router.refresh());
+  }
+
+  function askTerminalReason(status: "rejected" | "cancelled") {
+    const label = status === "rejected" ? "rejecting" : "cancelling";
+    const reason = window.prompt(
+      `Reason for ${label} this sale (examples: Fraudulent sale, Uncooperative customer, Duplicate order, Customer cancelled, Incorrect details):`,
+    );
+    if (reason === null) return null;
+    if (reason.trim().length < 3) {
+      window.alert("Enter a clear reason of at least 3 characters.");
+      return null;
+    }
+    return reason.trim();
+  }
+
+  async function rejectOrCancel(saleId: string, status: "rejected" | "cancelled") {
+    const reason = askTerminalReason(status);
+    if (!reason) return;
+    await patchStatus(saleId, status, { reason });
+  }
+
+  async function assignProcessor(saleId: string, processorId: string) {
+    if (!processorId) return;
+    setBusy(`${saleId}:assign`);
+    const res = await fetch(`/api/admin/agents/sales/${saleId}/assign`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ processorId }),
+    });
+    setBusy(null);
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({ error: "Unable to change assigned processor." }));
+      window.alert(payload.error || "Unable to change assigned processor.");
       return;
     }
     startTransition(() => router.refresh());
@@ -522,6 +566,22 @@ export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[]
                                     <span className="text-slate-500">Assigned Processor:</span>{" "}
                                     {sale.assignedProcessorName || sale.assignedProcessorEmail || "Unassigned"}
                                   </div>
+                                  <label className="block pt-1">
+                                    <span className="text-slate-500">Change processor (receipt employees only)</span>
+                                    <select
+                                      className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+                                      value={sale.assignedProcessorId || ""}
+                                      disabled={busy !== null}
+                                      onChange={(event) => void assignProcessor(sale.id, event.target.value)}
+                                    >
+                                      <option value="">Choose employee</option>
+                                      {processors.map((processor) => (
+                                        <option key={processor.id} value={processor.id}>
+                                          {processor.name || processor.email || processor.id}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
                                   <div>
                                     <span className="text-slate-500">Assigned At:</span>{" "}
                                     {sale.assignedAt ? new Date(sale.assignedAt).toLocaleString("en-KE") : "Not assigned"}
@@ -627,11 +687,20 @@ export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[]
                                 ) : null}
                                 {canMoveTo(sale.status, "rejected") ? (
                                   <button
-                                    onClick={() => patchStatus(sale.id, "rejected")}
+                                    onClick={() => void rejectOrCancel(sale.id, "rejected")}
                                     disabled={busy !== null}
                                     className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-2 text-sm font-semibold text-rose-100 disabled:opacity-60"
                                   >
                                     {busy === `${sale.id}:rejected` ? "Saving..." : "Reject Sale"}
+                                  </button>
+                                ) : null}
+                                {canMoveTo(sale.status, "cancelled") ? (
+                                  <button
+                                    onClick={() => void rejectOrCancel(sale.id, "cancelled")}
+                                    disabled={busy !== null}
+                                    className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 disabled:opacity-60"
+                                  >
+                                    {busy === `${sale.id}:cancelled` ? "Saving..." : "Cancel Sale"}
                                   </button>
                                 ) : null}
                                 <button
@@ -775,6 +844,22 @@ export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[]
                         <div className="mt-3 space-y-2 text-sm text-slate-300">
                           <div>Agent Name: {sale.agentName}</div>
                           <div>Assigned Processor: {sale.assignedProcessorName || sale.assignedProcessorEmail || "Unassigned"}</div>
+                          <label className="block pt-1">
+                            <span className="text-slate-500">Change processor (receipt employees only)</span>
+                            <select
+                              className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+                              value={sale.assignedProcessorId || ""}
+                              disabled={busy !== null}
+                              onChange={(event) => void assignProcessor(sale.id, event.target.value)}
+                            >
+                              <option value="">Choose employee</option>
+                              {processors.map((processor) => (
+                                <option key={processor.id} value={processor.id}>
+                                  {processor.name || processor.email || processor.id}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           <div>Assigned At: {sale.assignedAt ? new Date(sale.assignedAt).toLocaleString("en-KE") : "Not assigned"}</div>
                           <div>Commission: {money(sale.commissionAmount)}</div>
                           <div>Risk Status: {sale.duplicateRisk}</div>
@@ -860,11 +945,20 @@ export default function AgentSalesAdminClient({ sales }: { sales: AdminSaleRow[]
                         ) : null}
                         {canMoveTo(sale.status, "rejected") ? (
                           <button
-                            onClick={() => patchStatus(sale.id, "rejected")}
+                            onClick={() => void rejectOrCancel(sale.id, "rejected")}
                             disabled={busy !== null}
                             className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm font-semibold text-rose-100 disabled:opacity-60"
                           >
                             {busy === `${sale.id}:rejected` ? "Saving..." : "Reject Sale"}
+                          </button>
+                        ) : null}
+                        {canMoveTo(sale.status, "cancelled") ? (
+                          <button
+                            onClick={() => void rejectOrCancel(sale.id, "cancelled")}
+                            disabled={busy !== null}
+                            className="rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-200 disabled:opacity-60"
+                          >
+                            {busy === `${sale.id}:cancelled` ? "Saving..." : "Cancel Sale"}
                           </button>
                         ) : null}
                         <button
