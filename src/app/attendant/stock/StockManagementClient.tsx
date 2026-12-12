@@ -138,11 +138,11 @@ export default function StockManagementClient({
     setMessage(
       r.ok
         ? selectedCorrectionReview
-          ? "Corrected deduction submitted for admin review."
-          : "Receipt allocated. Refresh to see the recalculated stock."
+          ? "Corrected deduction submitted for admin review. Updating stock…"
+          : "Receipt allocated. Updating stock…"
         : d.error || "Could not deduct stock",
     );
-    if (r.ok && selectedCorrectionReview) window.setTimeout(() => window.location.reload(), 350);
+    if (r.ok) window.setTimeout(() => window.location.reload(), 350);
   }
   const selectReceiptForAllocation = (nextReceiptId: string) => {
     setReceiptId(nextReceiptId);
