@@ -20,7 +20,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const isPrivileged = user.role === "ADMIN" || user.role === "SUPERVISOR";
   const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId, shopId: branch.id } }, select: { id: true } }));
   if (!assigned) redirect("/attendant/online");
-  const [inventory, requests, allocated, unexplainedLosses, movements, deductionRequests, receiptStockReviews] = await Promise.all([
+  const [inventory, requests, allocated, unexplainedLosses, movements, deductionRequests, receiptStockReviews, cancelledReceipts] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: { product: { name: "asc" } } }),
     prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } }, select: { reference: true }, distinct: ["reference"] }),
@@ -33,7 +33,42 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
       orderBy: { reviewedAt: "desc" },
       take: 30,
     }),
+    // These notices are deliberately scoped to the attendant who placed the
+    // receipt.  They are informational only: stock has already been returned
+    // atomically by the admin cancellation action.
+    isPrivileged
+      ? Promise.resolve([])
+      : prisma.receipt.findMany({
+          where: {
+            order: { shopId: branch.id, status: "CANCELED" },
+            OR: [{ issuedById: userId }, { order: { attendantId: userId } }],
+          },
+          select: {
+            receiptNumber: true,
+            data: true,
+            order: { select: { orderNumber: true, customerName: true } },
+          },
+          orderBy: { order: { updatedAt: "desc" } },
+          take: 50,
+        }),
   ]);
+  const cancellationNoticeCutoff = Date.now() - 12 * 60 * 60 * 1000;
+  const cancellationNotices = cancelledReceipts.flatMap((receipt) => {
+    const data = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
+      ? receipt.data as Record<string, unknown>
+      : {};
+    const cancellation = data.cancellation && typeof data.cancellation === "object" && !Array.isArray(data.cancellation)
+      ? data.cancellation as Record<string, unknown>
+      : {};
+    const cancelledAt = typeof cancellation.cancelledAt === "string" ? cancellation.cancelledAt : null;
+    const cancelledAtMs = cancelledAt ? Date.parse(cancelledAt) : Number.NaN;
+    if (!Number.isFinite(cancelledAtMs) || cancelledAtMs <= cancellationNoticeCutoff) return [];
+    return [{
+      reference: receipt.receiptNumber ?? receipt.order.orderNumber,
+      customerName: receipt.order.customerName,
+      cancelledAt: cancelledAt!,
+    }];
+  });
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "").split(":")[0]).filter((value): value is string => Boolean(value));
   const correctedReceiptIds = new Set(allocated.map((row) => row.reference?.includes(":CORRECTION:") ? row.reference.replace("KIT-RECEIPT:", "").split(":CORRECTION:")[0] : null).filter((value): value is string => Boolean(value)));
   const pendingReceiptStockReviews = receiptStockReviews.filter((review) => !correctedReceiptIds.has(review.receiptId));
@@ -56,5 +91,5 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
   const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED" || row.status === "REJECTED").map(row => row.productId) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });
-  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
+  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
 }

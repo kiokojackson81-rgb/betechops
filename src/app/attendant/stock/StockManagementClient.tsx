@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 type Product = {
   id: string;
@@ -43,6 +43,7 @@ type Props = {
   }>;
   deductionRequests: Array<{ id: string; productId: string; quantity: number; reason: string; status: string }>;
   receiptStockReviews: Array<{ id: string; receiptId: string; note: string | null; reviewedAt: Date; items: Array<{ productId: string; quantity: number }> }>;
+  cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   canManage: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -56,6 +57,7 @@ export default function StockManagementClient({
   requests,
   deductionRequests,
   receiptStockReviews,
+  cancellationNotices,
   canManage,
   unexplainedLosses,
   movements,
@@ -106,6 +108,26 @@ export default function StockManagementClient({
     {},
   );
   const [weeklyNote, setWeeklyNote] = useState("");
+  const [visibleCancellationNotices, setVisibleCancellationNotices] = useState(cancellationNotices);
+
+  // A staff member can leave this screen open. Remove the notice at its exact
+  // twelve-hour expiry instead of waiting for a manual page refresh.
+  useEffect(() => {
+    const expiryMs = 12 * 60 * 60 * 1000;
+    let timer: number | undefined;
+    const refresh = () => {
+      setVisibleCancellationNotices(
+        cancellationNotices.filter((notice) => Date.parse(notice.cancelledAt) + expiryMs > Date.now()),
+      );
+      const nextExpiry = cancellationNotices
+        .map((notice) => Date.parse(notice.cancelledAt) + expiryMs - Date.now())
+        .filter((delay) => Number.isFinite(delay) && delay > 0)
+        .sort((left, right) => left - right)[0];
+      if (nextExpiry) timer = window.setTimeout(refresh, nextExpiry + 50);
+    };
+    refresh();
+    return () => { if (timer) window.clearTimeout(timer); };
+  }, [cancellationNotices]);
   const selectSection = (section: StockSection) => {
     setActiveSection(section);
     const url = new URL(window.location.href);
@@ -356,6 +378,19 @@ export default function StockManagementClient({
         </p>
         <h1 className="mt-2 text-3xl font-semibold">Stock management</h1>
       </section>
+      {visibleCancellationNotices.length ? (
+        <section className="rounded-3xl border border-rose-400/40 bg-rose-500/10 p-5" role="status">
+          <h2 className="text-lg font-semibold text-rose-100">Cancelled receipt notice</h2>
+          <p className="mt-1 text-sm text-rose-100/90">An administrator cancelled the receipt below and returned its allocated stock to {branch.name}. This notice expires 12 hours after cancellation. If you dispute it, contact an administrator.</p>
+          <div className="mt-3 space-y-2">
+            {visibleCancellationNotices.map((notice) => (
+              <div key={`${notice.reference}-${notice.cancelledAt}`} className="rounded-xl border border-rose-300/20 bg-slate-950/50 px-3 py-2 text-sm text-slate-100">
+                <span className="font-semibold">{notice.reference}</span> · {notice.customerName}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <nav
         aria-label="Stock management sections"
         className="flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-slate-900/70 p-3"

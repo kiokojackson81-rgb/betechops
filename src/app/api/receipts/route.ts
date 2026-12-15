@@ -507,6 +507,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
+                  mpesaPayments: { select: { channel: true, status: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -537,6 +538,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
+                  mpesaPayments: { select: { channel: true, status: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -561,6 +563,7 @@ export async function GET(req: NextRequest) {
               include: {
                 items: { include: { orderCosts: { orderBy: { createdAt: "desc" }, take: 1, select: { unitCost: true, createdAt: true } }, product: { select: { lastBuyingPrice: true } } } },
                 attendant: { select: { id: true, name: true } },
+                mpesaPayments: { select: { channel: true, status: true } },
               },
             },
             issuedBy: { select: { id: true, name: true } },
@@ -762,6 +765,16 @@ export async function GET(req: NextRequest) {
     const paymentCollectionMethod = String(
       rawData.paymentCollectionMethod ?? rawData.paymentMethod ?? "",
     ).trim().toUpperCase() || null;
+    // A Paybill receipt is verified only when its own order has a successful,
+    // linked C2B payment in the M-Pesa ledger.  Do not infer this from the
+    // receipt's paid status: that could have been set by a manual workflow.
+    const paybillPaymentMatched =
+      paymentCollectionMethod === "MPESA_PAYBILL" &&
+      Array.isArray((r.order as any)?.mpesaPayments) &&
+      (r.order as any).mpesaPayments.some(
+        (payment: { channel?: string; status?: string }) =>
+          payment.channel === "C2B" && payment.status === "SUCCESS",
+      );
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
       ["MPESA_EXPRESS", "MPESA_PAYBILL", "EQUITY_PAYBILL", "MPESA_TO_PHONE", "SPEEDAF_PAYBILL", "PESAPAL_PDQ", "DTB_PAYBILL", "ABSA_PAYBILL"].includes(paymentCollectionMethod || "");
@@ -804,6 +817,7 @@ export async function GET(req: NextRequest) {
       items: includeItems ? ((r.order as any)?.items ?? []) : undefined,
       paymentMethod: normalizePaymentMethod((r.data as any)?.paymentMethod) ?? null,
       paymentCollectionMethod,
+      paybillPaymentMatched,
       manualPaymentReference: typeof rawData.manualPaymentReference === "string" ? rawData.manualPaymentReference.trim() || null : null,
       mpesaRecipientPhone: typeof rawData.mpesaRecipientPhone === "string" ? rawData.mpesaRecipientPhone.trim() || null : null,
       paymentStatus: effectivePaymentStatus,

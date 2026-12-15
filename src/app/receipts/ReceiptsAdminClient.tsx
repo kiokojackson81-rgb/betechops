@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight } from "lucide-react";
 import ReceiptsSummary from "./list/ReceiptsSummary";
 import MarkdownRendererClient, {
   RichFormattingToggle,
@@ -46,6 +46,7 @@ type ReceiptRow = {
   items?: Array<{ id: string }> | null;
   paymentMethod?: "MPESA" | "CASH" | null;
   paymentCollectionMethod?: string | null;
+  paybillPaymentMatched?: boolean;
   manualPaymentReference?: string | null;
   mpesaRecipientPhone?: string | null;
   paymentStatus?: string | null;
@@ -3022,6 +3023,15 @@ export default function ReceiptsAdminClient({
                         >
                           {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
                         </span>
+                        {row.paybillPaymentMatched ? (
+                          <span
+                            className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-300"
+                            title="This M-Pesa Paybill payment is matched to a successful M-Pesa transaction."
+                          >
+                            <CheckCircle2 size={15} aria-hidden="true" />
+                            Matched
+                          </span>
+                        ) : null}
                         {row.manualPaymentReference ? <p className="mt-1 max-w-40 truncate text-[10px] text-slate-400" title={row.manualPaymentReference}>Ref: {row.manualPaymentReference}</p> : null}
                         {row.mpesaRecipientPhone ? <p className="mt-1 text-[10px] text-slate-400">To: {row.mpesaRecipientPhone}</p> : null}
                       </td>
