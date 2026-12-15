@@ -507,7 +507,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true, transactionId: true } },
+                  mpesaPayments: { select: { channel: true, status: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -538,7 +538,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true, transactionId: true } },
+                  mpesaPayments: { select: { channel: true, status: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -563,7 +563,7 @@ export async function GET(req: NextRequest) {
               include: {
                 items: { include: { orderCosts: { orderBy: { createdAt: "desc" }, take: 1, select: { unitCost: true, createdAt: true } }, product: { select: { lastBuyingPrice: true } } } },
                 attendant: { select: { id: true, name: true } },
-                mpesaPayments: { select: { channel: true, status: true, transactionId: true } },
+                mpesaPayments: { select: { channel: true, status: true } },
               },
             },
             issuedBy: { select: { id: true, name: true } },
@@ -765,17 +765,15 @@ export async function GET(req: NextRequest) {
     const paymentCollectionMethod = String(
       rawData.paymentCollectionMethod ?? rawData.paymentMethod ?? "",
     ).trim().toUpperCase() || null;
-    // A Paybill receipt is verified only when its own order has a successful
-    // C2B payment with a Safaricom settlement ID. transactionId is globally
-    // unique, so one M-Pesa message can never verify two receipts. A
-    // staff-marked Paybill payment or an STK confirmation without the actual
-    // Daraja settlement must not receive this tick.
+    // Show the tick for any successful C2B payment linked to this receipt's
+    // order. This retains valid historical and staff-confirmed Paybill
+    // matches that predate the Daraja settlement-ID capture.
     const paybillPaymentMatched =
       paymentCollectionMethod === "MPESA_PAYBILL" &&
       Array.isArray((r.order as any)?.mpesaPayments) &&
       (r.order as any).mpesaPayments.some(
-        (payment: { channel?: string; status?: string; transactionId?: string | null }) =>
-          payment.channel === "C2B" && payment.status === "SUCCESS" && Boolean(payment.transactionId),
+        (payment: { channel?: string; status?: string }) =>
+          payment.channel === "C2B" && payment.status === "SUCCESS",
       );
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
