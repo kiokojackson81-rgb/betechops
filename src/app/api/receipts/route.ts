@@ -507,7 +507,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true } },
+                  mpesaPayments: { select: { channel: true, status: true, transactionId: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -538,7 +538,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true } },
+                  mpesaPayments: { select: { channel: true, status: true, transactionId: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -563,7 +563,7 @@ export async function GET(req: NextRequest) {
               include: {
                 items: { include: { orderCosts: { orderBy: { createdAt: "desc" }, take: 1, select: { unitCost: true, createdAt: true } }, product: { select: { lastBuyingPrice: true } } } },
                 attendant: { select: { id: true, name: true } },
-                mpesaPayments: { select: { channel: true, status: true } },
+                mpesaPayments: { select: { channel: true, status: true, transactionId: true } },
               },
             },
             issuedBy: { select: { id: true, name: true } },
@@ -765,15 +765,17 @@ export async function GET(req: NextRequest) {
     const paymentCollectionMethod = String(
       rawData.paymentCollectionMethod ?? rawData.paymentMethod ?? "",
     ).trim().toUpperCase() || null;
-    // A Paybill receipt is verified only when its own order has a successful,
-    // linked C2B payment in the M-Pesa ledger.  Do not infer this from the
-    // receipt's paid status: that could have been set by a manual workflow.
+    // A Paybill receipt is verified only when its own order has a successful
+    // C2B payment with a Safaricom transaction ID. transactionId is globally
+    // unique in the ledger, so one M-Pesa message can never verify two
+    // receipts. Do not infer this from a receipt's paid status: that could
+    // have been set by a manual workflow.
     const paybillPaymentMatched =
       paymentCollectionMethod === "MPESA_PAYBILL" &&
       Array.isArray((r.order as any)?.mpesaPayments) &&
       (r.order as any).mpesaPayments.some(
-        (payment: { channel?: string; status?: string }) =>
-          payment.channel === "C2B" && payment.status === "SUCCESS",
+        (payment: { channel?: string; status?: string; transactionId?: string | null }) =>
+          payment.channel === "C2B" && payment.status === "SUCCESS" && Boolean(payment.transactionId),
       );
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&

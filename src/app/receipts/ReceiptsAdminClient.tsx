@@ -3025,11 +3025,11 @@ export default function ReceiptsAdminClient({
                         </span>
                         {row.paybillPaymentMatched ? (
                           <span
-                            className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-300"
+                            className="ml-2 inline-flex items-center text-emerald-300"
                             title="This M-Pesa Paybill payment is matched to a successful M-Pesa transaction."
+                            aria-label="Matched M-Pesa Paybill payment"
                           >
                             <CheckCircle2 size={15} aria-hidden="true" />
-                            Matched
                           </span>
                         ) : null}
                         {row.manualPaymentReference ? <p className="mt-1 max-w-40 truncate text-[10px] text-slate-400" title={row.manualPaymentReference}>Ref: {row.manualPaymentReference}</p> : null}
