@@ -132,6 +132,14 @@ function getReceiptHref(order: Pick<SerializedWebsiteOrder, "receiptId">) {
   return order.receiptId ? `/receipts/${encodeURIComponent(order.receiptId)}` : "/receipts";
 }
 
+// Keep work that still needs operational attention ahead of completed or
+// cancelled orders whenever the desk is showing more than one status.
+function orderAttentionPriority(order: SerializedWebsiteOrder) {
+  if (order.status === "CANCELLED") return 2;
+  if (order.status === "DELIVERED") return 1;
+  return 0;
+}
+
 function getWebsiteOrderPaymentSummary(order: SerializedWebsiteOrder) {
   const details = order.checkoutPaymentDetails;
   const paid = Math.max(0, details.amountPaid ?? 0);
@@ -212,6 +220,10 @@ export default function WebsiteOrdersDeskClient({
         order.deliveryMethod,
         order.customerEmail || "",
       ].some((entry) => entry.toLowerCase().includes(value));
+    }).sort((left, right) => {
+      const priority = orderAttentionPriority(left) - orderAttentionPriority(right);
+      if (priority) return priority;
+      return new Date(right.updatedAt || right.createdAt).getTime() - new Date(left.updatedAt || left.createdAt).getTime();
     });
   }, [end, orders, query, start, statusFilter]);
 
