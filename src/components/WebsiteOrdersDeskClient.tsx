@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -451,7 +452,7 @@ export default function WebsiteOrdersDeskClient({
                     </div>
                     <div>
                       <div className="font-semibold text-white">{formatCurrency(order.total)}</div>
-                      <div className="mt-1 text-xs text-slate-400">{order.paymentMethod}</div>
+                      <div className="mt-1 inline-flex items-center gap-1 text-xs text-slate-400">{order.paymentMethod}{order.paymentVerified ? <CheckCircle2 className="h-4 w-4 text-emerald-300" aria-label="Verified M-Pesa payment" /> : null}</div>
                     </div>
                     <div>
                       <span className="inline-flex rounded-full border border-emerald-400/15 bg-emerald-500/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-emerald-300">
@@ -666,7 +667,7 @@ export default function WebsiteOrdersDeskClient({
                   <div className="text-slate-200">{order.customerPhone}</div>
                   <div className="text-slate-300">{order.customerLocation}</div>
                   <div className="text-slate-300">{order.deliveryMethod}</div>
-                  <div className="text-slate-300">{order.paymentMethod}</div>
+                  <div className="inline-flex items-center gap-1 text-slate-300">{order.paymentMethod}{order.paymentVerified ? <CheckCircle2 className="h-4 w-4 text-emerald-300" aria-label="Verified M-Pesa payment" /> : null}</div>
                   <div className="font-semibold text-white">{formatCurrency(order.total)}</div>
                   <div>
                     <span className="inline-flex rounded-full border border-emerald-400/15 bg-emerald-500/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.12em] text-emerald-300">

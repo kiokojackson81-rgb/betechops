@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isWebsiteOrderPaymentVerified } from "@/lib/websiteOrderPaymentTick";
 
 export const websiteCheckoutOrderWhere = {
   // The cart checkout stamps this source marker. BT-WEB keeps legacy cart
@@ -246,6 +247,15 @@ export type WebsiteOrderListRow = Prisma.WebsiteOrderGetPayload<{
         attributionCodeUsed: true;
       };
     };
+    mpesaPayments: {
+      select: {
+        channel: true;
+        status: true;
+        transactionId: true;
+        resultDescription: true;
+        websiteOrderId: true;
+      };
+    };
   };
 }>;
 
@@ -273,6 +283,15 @@ export const websiteOrderAdminInclude = {
       phone: true,
       referredByAgentId: true,
       attributionCodeUsed: true,
+    },
+  },
+  mpesaPayments: {
+    select: {
+      channel: true,
+      status: true,
+      transactionId: true,
+      resultDescription: true,
+      websiteOrderId: true,
     },
   },
 } satisfies Prisma.WebsiteOrderInclude;
@@ -357,6 +376,7 @@ export type SerializedWebsiteOrder = {
     lastMpesaPayerPhone: string | null;
   };
   paymentMethod: string;
+  paymentVerified: boolean;
   orderType: WebsiteOrderType;
   status: WebsiteOrderStatus;
   subtotal: number;
@@ -583,6 +603,7 @@ function serializeWebsiteOrderRow(
   const total = toNumberValue(order.total) ?? 0;
   const metadata = order.metadata ?? null;
   const lifecycle = readWebsiteOrderMetadata(metadata);
+  const paymentVerified = isWebsiteOrderPaymentVerified(order);
   const referredByAgentId =
     order.referredByAgentId || order.customerUser?.referredByAgentId || null;
   const attributionCodeUsed =
@@ -607,6 +628,7 @@ function serializeWebsiteOrderRow(
     deliveryLocationDetails: lifecycle.deliveryLocationDetails,
     checkoutPaymentDetails: lifecycle.checkoutPaymentDetails,
     paymentMethod: order.paymentMethod,
+    paymentVerified,
     orderType: order.orderType,
     status: order.status,
     subtotal,
