@@ -59,6 +59,19 @@ function readObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+/** Daraja C2B messages have appeared both flat and wrapped by upstream relays. */
+function readC2bConfirmationBody(payload: unknown) {
+  const raw = readObject(payload);
+  const candidates = [raw, readObject(raw.c2bCallback), readObject(raw.C2BPaymentConfirmation), readObject(raw.Body)];
+  return candidates.find((candidate) =>
+    Boolean(candidate.TransID || candidate.TransactionID || candidate.MpesaReceiptNumber),
+  ) || raw;
+}
+
+function c2bTransactionCode(body: Record<string, unknown>) {
+  return String(body.TransID || body.TransactionID || body.MpesaReceiptNumber || "").trim() || null;
+}
+
 function jsonValue(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value ?? {})) as Prisma.InputJsonValue;
 }
@@ -1453,12 +1466,31 @@ export async function handleStkCallback(payload: unknown) {
 }
 
 export async function handleC2bConfirmation(payload: unknown) {
-  const body = readObject(payload);
-  const transactionId = String(body.TransID || "").trim();
+  const body = readC2bConfirmationBody(payload);
+  const transactionId = c2bTransactionCode(body);
   const receiptNumber = transactionId || null;
   if (!transactionId) return;
-  const existing = await prisma.mpesaPayment.findUnique({ where: { transactionId } });
-  if (existing) return;
+  // C2B confirmation callbacks are retried.  The Safaricom code is the
+  // global idempotency key, so all deliveries update/reuse one settlement
+  // row instead of creating a second payment or a code-less STK substitute.
+  const existing = await prisma.mpesaPayment.findUnique({ where: { transactionId } })
+    // A legacy C2B import may have retained the code only as `receiptNumber`.
+    // Locate and complete that same immutable settlement rather than creating
+    // a duplicate when Safaricom retries its callback.
+    ?? await prisma.mpesaPayment.findFirst({ where: { receiptNumber } });
+  if (existing) {
+    if (existing.channel === "C2B" && (!existing.transactionId || !existing.receiptNumber)) {
+      await prisma.mpesaPayment.update({
+        where: { id: existing.id },
+        data: {
+          transactionId: existing.transactionId || transactionId,
+          receiptNumber: existing.receiptNumber || receiptNumber,
+          callbackPayload: jsonValue(payload),
+        },
+      });
+    }
+    return;
+  }
   const reference = String(body.BillRefNumber || "").trim();
   // Manual PayBill payments normally target orders/invoices. LPP accounts are
   // also a valid customer-facing reference and use the same atomic ledger
@@ -1551,7 +1583,7 @@ export async function canAcceptC2bReference(reference: string) {
 }
 
 export function isExpectedC2bPaybill(payload: unknown) {
-  const body = readObject(payload);
+  const body = readC2bConfirmationBody(payload);
   const supplied = String(body.BusinessShortCode || body.ShortCode || "").trim();
   // Older Daraja validation payloads occasionally omit this field. In that
   // case the registered URL itself is the routing boundary.

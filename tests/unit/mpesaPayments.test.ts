@@ -107,6 +107,26 @@ describe("M-Pesa C2B ledger and reconciliation", () => {
     );
   });
 
+  it("uses the C2B transaction code as the idempotency key for wrapped duplicate confirmations", async () => {
+    const existing = {
+      ...basePayment,
+      channel: "C2B",
+      status: "SUCCESS",
+      receiptNumber: null,
+      transactionId,
+    };
+    (prisma.mpesaPayment.findFirst as jest.Mock).mockResolvedValue(existing);
+    (prisma.mpesaPayment.update as jest.Mock).mockResolvedValue({});
+
+    await handleC2bConfirmation({ C2BPaymentConfirmation: callbackPayload("ORD-001") });
+
+    expect(prisma.mpesaPayment.create).not.toHaveBeenCalled();
+    expect(prisma.mpesaPayment.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: existing.id },
+      data: expect.objectContaining({ receiptNumber: transactionId, transactionId }),
+    }));
+  });
+
   it("recovers a pending LPP STK payment from its exact legacy unmatched C2B callback and applies it once", async () => {
     const pendingStk = {
       ...basePayment,

@@ -40,7 +40,11 @@ import {
   readReceiptProjectFlow,
 } from "@/lib/receiptProjects";
 import { isReceiptCancelledForSales } from "@/lib/receiptSalesEligibility";
-import { mpesaPaymentMatchStatus } from "@/lib/mpesaPaymentMatch";
+import {
+  hasVerifiedPaybillSettlement,
+  isMpesaExpressPaymentMethod,
+  isMpesaPaybillPaymentMethod,
+} from "@/lib/mpesaPaymentTick";
 import { publishProjectNotification } from "@/services/project-notifications/project-notification.service";
 import {
   hasProjectAssignedHandler,
@@ -766,26 +770,15 @@ export async function GET(req: NextRequest) {
     const paymentCollectionMethod = String(
       rawData.paymentCollectionMethod ?? rawData.paymentMethod ?? "",
     ).trim().toUpperCase() || null;
-    const mpesaExpressVerified = paymentCollectionMethod === "MPESA_EXPRESS";
+    const mpesaExpressVerified = isMpesaExpressPaymentMethod(paymentCollectionMethod);
     // A Paybill tick must be earned by one specific successful C2B settlement
     // on this receipt's exact order. The test deliberately uses the Finance
     // Operations match-status helper, excluding auto/fallback matches and
     // staff/manual records even if they happen to be marked successful.
     const paybillSettlementVerified =
-      paymentCollectionMethod === "MPESA_PAYBILL" &&
+      isMpesaPaybillPaymentMethod(paymentCollectionMethod) &&
       Array.isArray((r.order as any)?.mpesaPayments) &&
-      (r.order as any).mpesaPayments.some(
-        (payment: { channel?: string; status?: string; transactionId?: string | null; resultDescription?: string | null; orderId?: string | null }) =>
-          payment.channel === "C2B" &&
-          payment.status === "SUCCESS" &&
-          Boolean(payment.transactionId) &&
-          payment.orderId === r.order?.id &&
-          mpesaPaymentMatchStatus({
-            status: payment.status,
-            resultDescription: payment.resultDescription ?? null,
-            orderId: payment.orderId,
-          }) === "MATCHED_BY_REFERENCE",
-      );
+      hasVerifiedPaybillSettlement((r.order as any).mpesaPayments, { orderId: r.order?.id });
     const paymentVerified = mpesaExpressVerified || paybillSettlementVerified;
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
