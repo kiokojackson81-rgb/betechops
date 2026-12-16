@@ -664,11 +664,17 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
       });
 
       // Refresh commission earnings on edit, including per-product POS commissions.
-      if (createdOrderItems.length) {
+      // A walk-in/admin receipt may have no serving attendant. CommissionEarning
+      // has a required staffId, so retain the edited sale but do not fabricate
+      // a commission owner in that case.
+      const commissionStaffId = String(
+        attendantId ?? existing.order?.attendantId ?? dataAttendantId ?? "",
+      ).trim() || null;
+      if (createdOrderItems.length && commissionStaffId) {
         await tx.commissionEarning.deleteMany({ where: { orderItem: { orderId: existing.orderId } } });
         if ((!isPodDelivery || isDeliveredPod) && (!isStandardDelivery || isCompletedDelivery)) {
           const grossEarnings = createdOrderItems.map((it) => ({
-              staffId: attendantId || existing.order?.attendantId || null,
+              staffId: commissionStaffId,
               orderItemId: it.id,
               basis: "gross",
               qty: it.quantity,
@@ -693,7 +699,7 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
                       ? "PENDING"
                       : "RELEASED";
               return {
-                staffId: attendantId || existing.order?.attendantId || null,
+                staffId: commissionStaffId,
                 orderItemId: orderItem.id,
                 basis: "product_flat",
                 qty: orderItem.quantity,
