@@ -6,7 +6,7 @@ import {
   backfillCompletedPosMpesaPaymentLedger,
   backfillLppMpesaPaymentLedger,
 } from "@/lib/mpesaPaymentLedger";
-import { payerNameFromMpesaPayload, recoverRecentPendingStkPayments } from "@/lib/mpesa";
+import { payerNameFromMpesaPayload, recoverRecentPaybillPromptMatches, recoverRecentPendingStkPayments } from "@/lib/mpesa";
 import { requireWebsiteOrdersAdmin } from "@/lib/websiteOrders";
 import {
   AUTO_PAYBILL_MATCH,
@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
     backfillLppMpesaPaymentLedger(),
     backfillCompletedPosMpesaPaymentLedger(),
     recoverRecentPendingStkPayments(),
+    recoverRecentPaybillPromptMatches(),
   ]).catch((error) =>
     console.error("[admin/mpesa-payments] ledger backfill failed", error),
   );
