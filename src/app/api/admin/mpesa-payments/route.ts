@@ -11,6 +11,7 @@ import { requireWebsiteOrdersAdmin } from "@/lib/websiteOrders";
 import {
   AUTO_PAYBILL_MATCH,
   MANUAL_RECONCILIATION,
+  UNIQUE_PAYBILL_AMOUNT_MATCH,
   mpesaPaymentMatchStatus,
 } from "@/lib/mpesaPaymentMatch";
 
@@ -128,10 +129,11 @@ export async function GET(request: NextRequest) {
   const matchFilters: Prisma.MpesaPaymentWhereInput[] = [];
   if (match === "UNMATCHED") matchFilters.push({ status: "UNMATCHED" });
   if (match === "AUTO_MATCHED") matchFilters.push({ resultDescription: { startsWith: AUTO_PAYBILL_MATCH } });
+  if (match === "MATCHED_BY_UNIQUE_AMOUNT") matchFilters.push({ resultDescription: { startsWith: UNIQUE_PAYBILL_AMOUNT_MATCH } });
   if (match === "MANUALLY_RECONCILED") matchFilters.push({ resultDescription: { startsWith: MANUAL_RECONCILIATION } });
   if (match === "MATCHED_BY_REFERENCE") matchFilters.push(
     { status: { not: "UNMATCHED" } },
-    { NOT: [{ resultDescription: { startsWith: AUTO_PAYBILL_MATCH } }, { resultDescription: { startsWith: MANUAL_RECONCILIATION } }] },
+    { NOT: [{ resultDescription: { startsWith: AUTO_PAYBILL_MATCH } }, { resultDescription: { startsWith: MANUAL_RECONCILIATION } }, { resultDescription: { startsWith: UNIQUE_PAYBILL_AMOUNT_MATCH } }] },
     { OR: [{ orderId: { not: null } }, { websiteOrderId: { not: null } }, { resourceId: { not: null } }] },
   );
   if (match === "AWAITING_CONFIRMATION") matchFilters.push(

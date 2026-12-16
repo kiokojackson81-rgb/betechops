@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 type PaymentStatus = "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "UNMATCHED";
-type MatchStatus = "MATCHED_BY_REFERENCE" | "AUTO_MATCHED" | "MANUALLY_RECONCILED" | "UNMATCHED" | "AWAITING_CONFIRMATION";
+type MatchStatus = "MATCHED_BY_REFERENCE" | "MATCHED_BY_UNIQUE_AMOUNT" | "AUTO_MATCHED" | "MANUALLY_RECONCILED" | "UNMATCHED" | "AWAITING_CONFIRMATION";
 type Payment = {
   id: string;
   channel: "STK" | "C2B";
@@ -47,6 +47,7 @@ function statusClass(status: PaymentStatus) {
 
 const matchStatusLabel: Record<MatchStatus, string> = {
   MATCHED_BY_REFERENCE: "Matched by reference / prompt",
+  MATCHED_BY_UNIQUE_AMOUNT: "Matched by unique amount / time",
   AUTO_MATCHED: "Auto-matched: name + amount + time",
   MANUALLY_RECONCILED: "Manually reconciled",
   UNMATCHED: "Unmatched — needs review",
@@ -54,7 +55,7 @@ const matchStatusLabel: Record<MatchStatus, string> = {
 };
 
 function matchStatusClass(status: MatchStatus) {
-  if (status === "AUTO_MATCHED") return "border-sky-400/30 bg-sky-400/10 text-sky-100";
+  if (status === "AUTO_MATCHED" || status === "MATCHED_BY_UNIQUE_AMOUNT") return "border-sky-400/30 bg-sky-400/10 text-sky-100";
   if (status === "MANUALLY_RECONCILED") return "border-violet-400/30 bg-violet-400/10 text-violet-100";
   if (status === "UNMATCHED") return "border-amber-400/30 bg-amber-400/10 text-amber-100";
   if (status === "AWAITING_CONFIRMATION") return "border-slate-400/30 bg-slate-400/10 text-slate-200";
@@ -173,7 +174,7 @@ export default function MpesaPaymentsClient() {
           <input value={filters.accountReference} onChange={(event) => setFilters({ ...filters, accountReference: event.target.value })} placeholder="Account / BillRef" className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm" />
           <input value={filters.phoneNumber} onChange={(event) => setFilters({ ...filters, phoneNumber: event.target.value })} placeholder="Phone number" className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm" />
           <select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm"><option value="ALL">All statuses</option>{(["PENDING", "SUCCESS", "FAILED", "CANCELLED", "UNMATCHED"] as const).map((status) => <option key={status}>{status}</option>)}</select>
-          <select value={filters.match} onChange={(event) => setFilters({ ...filters, match: event.target.value })} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm"><option value="ALL">All match statuses</option>{(["MATCHED_BY_REFERENCE", "AUTO_MATCHED", "MANUALLY_RECONCILED", "UNMATCHED", "AWAITING_CONFIRMATION"] as const).map((status) => <option key={status} value={status}>{matchStatusLabel[status]}</option>)}</select>
+          <select value={filters.match} onChange={(event) => setFilters({ ...filters, match: event.target.value })} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm"><option value="ALL">All match statuses</option>{(["MATCHED_BY_REFERENCE", "MATCHED_BY_UNIQUE_AMOUNT", "AUTO_MATCHED", "MANUALLY_RECONCILED", "UNMATCHED", "AWAITING_CONFIRMATION"] as const).map((status) => <option key={status} value={status}>{matchStatusLabel[status]}</option>)}</select>
           <select value={filters.channel} onChange={(event) => setFilters({ ...filters, channel: event.target.value })} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm"><option value="ALL">All channels</option><option value="C2B">C2B</option><option value="STK">STK</option></select>
           <input type="date" aria-label="From date" value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm" />
           <div className="flex gap-2"><input type="date" aria-label="To date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm" /><button className="rounded-lg bg-emerald-500 px-3 py-2 text-sm font-bold text-slate-950 hover:bg-emerald-400" type="submit">Search</button></div>

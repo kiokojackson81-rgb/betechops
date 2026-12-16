@@ -34,4 +34,11 @@ describe("shared M-Pesa payment tick eligibility", () => {
   it("keeps M-Pesa Express automatically verified", () => {
     expect(isMpesaExpressPaymentMethod("M-Pesa Express")).toBe(true);
   });
+
+  it("accepts a uniquely linked exact-amount/time Paybill settlement", () => {
+    expect(hasVerifiedPaybillSettlement([{
+      ...directPaybillSettlement,
+      resultDescription: "C2B payment received; matched by unique exact amount and time.",
+    }], { orderId: "pos-68124" })).toBe(true);
+  });
 });

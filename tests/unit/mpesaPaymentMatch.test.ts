@@ -21,4 +21,12 @@ describe("mpesaPaymentMatchStatus", () => {
       orderId: "order-1",
     })).toBe("MANUALLY_RECONCILED");
   });
+
+  it("labels the unique exact amount/time path separately", () => {
+    expect(mpesaPaymentMatchStatus({
+      status: "SUCCESS",
+      resultDescription: "C2B payment received; matched by unique exact amount and time.",
+      orderId: "order-1",
+    })).toBe("MATCHED_BY_UNIQUE_AMOUNT");
+  });
 });

@@ -41,6 +41,6 @@ export function hasVerifiedPaybillSettlement(
       && payment.status === "SUCCESS"
       && Boolean(payment.transactionId)
       && isExactTarget
-      && mpesaPaymentMatchStatus(payment) === "MATCHED_BY_REFERENCE";
+      && ["MATCHED_BY_REFERENCE", "MATCHED_BY_UNIQUE_AMOUNT"].includes(mpesaPaymentMatchStatus(payment));
   });
 }
