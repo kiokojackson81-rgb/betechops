@@ -40,6 +40,7 @@ import {
   readReceiptProjectFlow,
 } from "@/lib/receiptProjects";
 import { isReceiptCancelledForSales } from "@/lib/receiptSalesEligibility";
+import { mpesaPaymentMatchStatus } from "@/lib/mpesaPaymentMatch";
 import { publishProjectNotification } from "@/services/project-notifications/project-notification.service";
 import {
   hasProjectAssignedHandler,
@@ -507,7 +508,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true } },
+                  mpesaPayments: { select: { channel: true, status: true, transactionId: true, resultDescription: true, orderId: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -538,7 +539,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true } },
+                  mpesaPayments: { select: { channel: true, status: true, transactionId: true, resultDescription: true, orderId: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -563,7 +564,7 @@ export async function GET(req: NextRequest) {
               include: {
                 items: { include: { orderCosts: { orderBy: { createdAt: "desc" }, take: 1, select: { unitCost: true, createdAt: true } }, product: { select: { lastBuyingPrice: true } } } },
                 attendant: { select: { id: true, name: true } },
-                mpesaPayments: { select: { channel: true, status: true } },
+                mpesaPayments: { select: { channel: true, status: true, transactionId: true, resultDescription: true, orderId: true } },
               },
             },
             issuedBy: { select: { id: true, name: true } },
@@ -765,16 +766,27 @@ export async function GET(req: NextRequest) {
     const paymentCollectionMethod = String(
       rawData.paymentCollectionMethod ?? rawData.paymentMethod ?? "",
     ).trim().toUpperCase() || null;
-    // Show the tick for any successful C2B payment linked to this receipt's
-    // order. This retains valid historical and staff-confirmed Paybill
-    // matches that predate the Daraja settlement-ID capture.
-    const paybillPaymentMatched =
+    const mpesaExpressVerified = paymentCollectionMethod === "MPESA_EXPRESS";
+    // A Paybill tick must be earned by one specific successful C2B settlement
+    // on this receipt's exact order. The test deliberately uses the Finance
+    // Operations match-status helper, excluding auto/fallback matches and
+    // staff/manual records even if they happen to be marked successful.
+    const paybillSettlementVerified =
       paymentCollectionMethod === "MPESA_PAYBILL" &&
       Array.isArray((r.order as any)?.mpesaPayments) &&
       (r.order as any).mpesaPayments.some(
-        (payment: { channel?: string; status?: string }) =>
-          payment.channel === "C2B" && payment.status === "SUCCESS",
+        (payment: { channel?: string; status?: string; transactionId?: string | null; resultDescription?: string | null; orderId?: string | null }) =>
+          payment.channel === "C2B" &&
+          payment.status === "SUCCESS" &&
+          Boolean(payment.transactionId) &&
+          payment.orderId === r.order?.id &&
+          mpesaPaymentMatchStatus({
+            status: payment.status,
+            resultDescription: payment.resultDescription ?? null,
+            orderId: payment.orderId,
+          }) === "MATCHED_BY_REFERENCE",
       );
+    const paymentVerified = mpesaExpressVerified || paybillSettlementVerified;
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
       ["MPESA_EXPRESS", "MPESA_PAYBILL", "EQUITY_PAYBILL", "MPESA_TO_PHONE", "SPEEDAF_PAYBILL", "PESAPAL_PDQ", "DTB_PAYBILL", "ABSA_PAYBILL"].includes(paymentCollectionMethod || "");
@@ -817,7 +829,7 @@ export async function GET(req: NextRequest) {
       items: includeItems ? ((r.order as any)?.items ?? []) : undefined,
       paymentMethod: normalizePaymentMethod((r.data as any)?.paymentMethod) ?? null,
       paymentCollectionMethod,
-      paybillPaymentMatched,
+      paymentVerified,
       manualPaymentReference: typeof rawData.manualPaymentReference === "string" ? rawData.manualPaymentReference.trim() || null : null,
       mpesaRecipientPhone: typeof rawData.mpesaRecipientPhone === "string" ? rawData.mpesaRecipientPhone.trim() || null : null,
       paymentStatus: effectivePaymentStatus,

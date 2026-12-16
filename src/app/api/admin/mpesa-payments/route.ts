@@ -8,6 +8,11 @@ import {
 } from "@/lib/mpesaPaymentLedger";
 import { payerNameFromMpesaPayload, recoverRecentPendingStkPayments } from "@/lib/mpesa";
 import { requireWebsiteOrdersAdmin } from "@/lib/websiteOrders";
+import {
+  AUTO_PAYBILL_MATCH,
+  MANUAL_RECONCILIATION,
+  mpesaPaymentMatchStatus,
+} from "@/lib/mpesaPaymentMatch";
 
 export const dynamic = "force-dynamic";
 
@@ -18,19 +23,6 @@ function number(value: unknown) {
 
 function date(value: Date | null) {
   return value ? value.toISOString() : null;
-}
-
-const AUTO_PAYBILL_MATCH = "Auto-matched PayBill payment:";
-const MANUAL_RECONCILIATION = "Manually reconciled by finance operations.";
-
-type MatchStatus = "MATCHED_BY_REFERENCE" | "AUTO_MATCHED" | "MANUALLY_RECONCILED" | "UNMATCHED" | "AWAITING_CONFIRMATION";
-
-function matchStatus(payment: { status: MpesaPaymentStatus; resultDescription: string | null; orderId?: string | null; websiteOrderId?: string | null; resourceId?: string | null }): MatchStatus {
-  if (payment.status === "UNMATCHED") return "UNMATCHED";
-  if (payment.resultDescription?.startsWith(MANUAL_RECONCILIATION)) return "MANUALLY_RECONCILED";
-  if (payment.resultDescription?.startsWith(AUTO_PAYBILL_MATCH)) return "AUTO_MATCHED";
-  if (payment.orderId || payment.websiteOrderId || payment.resourceId) return "MATCHED_BY_REFERENCE";
-  return "AWAITING_CONFIRMATION";
 }
 
 function serialize(payment: {
@@ -88,7 +80,7 @@ function serialize(payment: {
     createdAt: payment.createdAt.toISOString(),
     updatedAt: payment.updatedAt.toISOString(),
     settlementRole: isSettledMpesaPayment(payment) ? "SETTLEMENT" : payment.status === "SUCCESS" ? "CONFIRMATION_EVENT" : "ATTEMPT",
-    matchStatus: matchStatus(payment),
+    matchStatus: mpesaPaymentMatchStatus(payment),
     order: payment.order ? {
       kind: "ORDER" as const,
       id: payment.order.id,

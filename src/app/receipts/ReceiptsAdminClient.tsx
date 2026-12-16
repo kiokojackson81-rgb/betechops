@@ -46,7 +46,7 @@ type ReceiptRow = {
   items?: Array<{ id: string }> | null;
   paymentMethod?: "MPESA" | "CASH" | null;
   paymentCollectionMethod?: string | null;
-  paybillPaymentMatched?: boolean;
+  paymentVerified?: boolean;
   manualPaymentReference?: string | null;
   mpesaRecipientPhone?: string | null;
   paymentStatus?: string | null;
@@ -3023,11 +3023,11 @@ export default function ReceiptsAdminClient({
                         >
                           {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
                         </span>
-                        {row.paybillPaymentMatched ? (
+                        {row.paymentVerified ? (
                           <span
                             className="ml-2 inline-flex items-center text-emerald-300"
-                            title="This M-Pesa Paybill payment is matched to a successful M-Pesa transaction."
-                            aria-label="Matched M-Pesa Paybill payment"
+                            title="Verified M-Pesa payment"
+                            aria-label="Verified M-Pesa payment"
                           >
                             <CheckCircle2 size={15} aria-hidden="true" />
                           </span>
