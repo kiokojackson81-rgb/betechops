@@ -66,6 +66,7 @@ type ReceiptRow = {
 };
 
 type MpesaReconciliationCandidate = { id: string; code: string; amount: number; payerName: string | null; accountReference: string | null; paidAt: string };
+type MpesaReconciliationState = { receipt: ReceiptRow; candidates: MpesaReconciliationCandidate[]; day: string; minimumAmount: number; maximumAmount: number; selectedId: string | null; loading: boolean; saving: boolean };
 
 type ReceiptSummary = {
   totalCount: number;
@@ -668,7 +669,7 @@ export default function ReceiptsAdminClient({
   const [podActionId, setPodActionId] = useState<string | null>(null);
   const [podOutcome, setPodOutcome] = useState<PodOutcomeDraft | null>(null);
   const [podDispatch, setPodDispatch] = useState<PodDispatchDraft | null>(null);
-  const [mpesaReconciliation, setMpesaReconciliation] = useState<{ receipt: ReceiptRow; candidates: MpesaReconciliationCandidate[]; day: string; selectedId: string | null; loading: boolean; saving: boolean } | null>(null);
+  const [mpesaReconciliation, setMpesaReconciliation] = useState<MpesaReconciliationState | null>(null);
   const [projectActionId, setProjectActionId] = useState<string | null>(null);
   const [projectEditor, setProjectEditor] = useState<{
     stage: ReceiptProjectStage;
@@ -2503,12 +2504,12 @@ export default function ReceiptsAdminClient({
     applyFilters({ paymentMethod: next });
   };
   const openMpesaReconciliation = async (receipt: ReceiptRow) => {
-    setMpesaReconciliation({ receipt, candidates: [], day: "", selectedId: null, loading: true, saving: false });
+    setMpesaReconciliation({ receipt, candidates: [], day: "", minimumAmount: 0, maximumAmount: 0, selectedId: null, loading: true, saving: false });
     try {
       const response = await fetch(`/api/receipts/${encodeURIComponent(receipt.id)}/mpesa-reconciliation-candidates`, { cache: "no-store", credentials: "same-origin" });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "Unable to load same-day M-Pesa payments.");
-      setMpesaReconciliation({ receipt, candidates: payload.candidates || [], day: String(payload.day || ""), selectedId: null, loading: false, saving: false });
+      setMpesaReconciliation({ receipt, candidates: payload.candidates || [], day: String(payload.day || ""), minimumAmount: Number(payload.minimumAmount || 0), maximumAmount: Number(payload.maximumAmount || 0), selectedId: null, loading: false, saving: false });
     } catch (cause) {
       setMpesaReconciliation(null);
       showToast(cause instanceof Error ? cause.message : "Unable to load same-day M-Pesa payments.", "error");
@@ -3229,7 +3230,7 @@ export default function ReceiptsAdminClient({
               <button type="button" onClick={() => !mpesaReconciliation.saving && setMpesaReconciliation(null)} className="text-sm text-slate-300 hover:text-white" disabled={mpesaReconciliation.saving}>Close</button>
             </div>
             <p className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-sm text-amber-100">
-              Choose one unclaimed C2B payment from this receipt’s Nairobi calendar day. Saving claims its Safaricom code permanently, so it cannot be assigned to another receipt.
+              Choose one unclaimed C2B payment from this receipt’s Nairobi calendar day between {formatCurrency(mpesaReconciliation.minimumAmount)} and {formatCurrency(mpesaReconciliation.maximumAmount)}. Saving claims its Safaricom code permanently, so it cannot be assigned to another receipt.
             </p>
             <div className="mt-4 space-y-2">
               {mpesaReconciliation.loading ? <p className="py-8 text-center text-slate-400">Loading same-day payments…</p> : null}
