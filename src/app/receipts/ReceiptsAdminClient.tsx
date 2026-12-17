@@ -2925,30 +2925,42 @@ export default function ReceiptsAdminClient({
           </div>
         ) : null}
         <div className="overflow-x-auto rounded-[28px] border border-white/5 bg-slate-950/60">
-          <table className="w-full min-w-[900px] text-sm">
+          <table className="w-full min-w-[760px] table-fixed text-xs sm:text-sm">
+            <colgroup>
+              <col className="w-10" />
+              <col className="w-36" />
+              <col className="w-20" />
+              <col className="w-36" />
+              <col className="w-24" />
+              <col className="w-24" />
+              <col className="w-44" />
+              <col className="w-36" />
+              <col className="w-28" />
+              <col className="w-28" />
+            </colgroup>
             <thead className="text-xs uppercase tracking-wide text-slate-400 whitespace-nowrap">
               <tr>
                 <th
-                  className="w-14 px-3 py-2 text-center whitespace-nowrap"
+                  className="w-10 px-2 py-2 text-center whitespace-nowrap"
                   aria-label="Expand receipt"
                 />
-                <th className="px-3 py-2 text-left whitespace-nowrap">Order</th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">Doc</th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">
+                <th className="px-2 py-2 text-left whitespace-nowrap">Order</th>
+                <th className="px-2 py-2 text-left whitespace-nowrap">Doc</th>
+                <th className="px-2 py-2 text-left whitespace-nowrap">
                   Customer
                 </th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">Staff</th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">Total</th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">
+                <th className="px-2 py-2 text-left whitespace-nowrap">Staff</th>
+                <th className="px-2 py-2 text-left whitespace-nowrap">Total</th>
+                <th className="px-2 py-2 text-left whitespace-nowrap">
                   Payment
                 </th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">
+                <th className="px-2 py-2 text-left whitespace-nowrap">
                   Status
                 </th>
-                <th className="px-3 py-2 text-left whitespace-nowrap">
+                <th className="px-2 py-2 text-left whitespace-nowrap">
                   Created
                 </th>
-                <th className="px-3 py-2 text-right whitespace-nowrap">
+                <th className="px-2 py-2 text-right whitespace-nowrap">
                   Operations
                 </th>
               </tr>
@@ -2984,14 +2996,14 @@ export default function ReceiptsAdminClient({
                       onClick={() => handleRowClick(row)}
                       aria-expanded={isSelected}
                     >
-                      <td className="px-3 py-3 text-center">
+                      <td className="px-2 py-2 text-center">
                         <button
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
                             handleRowClick(row);
                           }}
-                          className="inline-flex rounded-xl border border-white/10 p-2 text-slate-200 transition hover:border-cyan-400/30 hover:bg-cyan-400/10 hover:text-cyan-100"
+                          className="inline-flex rounded-lg border border-white/10 p-1.5 text-slate-200 transition hover:border-cyan-400/30 hover:bg-cyan-400/10 hover:text-cyan-100"
                           aria-label={
                             isSelected
                               ? "Collapse receipt details"
@@ -3005,31 +3017,32 @@ export default function ReceiptsAdminClient({
                           )}
                         </button>
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <div className="font-semibold text-white">
+                      <td className="px-2 py-2 whitespace-nowrap">
+                        <div className="truncate font-semibold text-white" title={row.orderRef || "-"}>
                           {row.orderRef || "-"}
                         </div>
                         <div className="text-xs text-slate-400">
                           #{row.id.slice(0, 6)}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-2 py-2">
                         <span
                           className={`${badgeBaseClass} ${getDocBadgeClass(row.docType)}`}
                         >
                           {formatBadgeLabel(row.docType)}
                         </span>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-2 py-2">
                         <Link
                           href={customerProfileHref}
                           onClick={(event) => event.stopPropagation()}
-                          className="text-white transition hover:text-cyan-200"
+                          className="block truncate text-white transition hover:text-cyan-200"
+                          title={row.customerName || "Walk-in"}
                         >
                           {row.customerName || "Walk-in"}
                         </Link>
                       </td>
-                      <td className="px-3 py-3 text-slate-300">
+                      <td className="px-2 py-2 text-slate-300">
                         {ownerEditReceiptId === row.id ? (
                           <select
                             autoFocus
@@ -3048,17 +3061,17 @@ export default function ReceiptsAdminClient({
                           <button
                             type="button"
                             onClick={(event) => { event.stopPropagation(); setOwnerEditReceiptId(row.id); }}
-                            className="text-left transition hover:text-cyan-200 hover:underline"
+                            className="max-w-full truncate text-left transition hover:text-cyan-200 hover:underline"
                             title="Change receipt owner"
                           >
                             {ownerSavingReceiptId === row.id ? "Saving..." : row.attendantName || "Unassigned"}
                           </button>
                         )}
                       </td>
-                      <td className="px-3 py-3 font-semibold text-emerald-300">
+                      <td className="px-2 py-2 font-semibold text-emerald-300">
                         {formatCurrency(row.total)}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-2 py-2">
                         {row.paymentCollectionMethod === "MPESA_PAYBILL" && !row.paymentVerified && row.source === "pos" ? (
                           <button
                             type="button"
@@ -3088,7 +3101,7 @@ export default function ReceiptsAdminClient({
                         {row.manualPaymentReference ? <p className="mt-1 max-w-40 truncate text-[10px] text-slate-400" title={row.manualPaymentReference}>Ref: {row.manualPaymentReference}</p> : null}
                         {row.mpesaRecipientPhone ? <p className="mt-1 text-[10px] text-slate-400">To: {row.mpesaRecipientPhone}</p> : null}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-2 py-2">
                         <span
                           className={`${badgeBaseClass} ${getStatusBadgeClass(row.status)}`}
                         >
@@ -3113,10 +3126,10 @@ export default function ReceiptsAdminClient({
                           <p className="mt-1 text-xs text-sky-300">Speedaf: {row.podPickupArea ? `${row.podPickupArea} · ` : ""}{row.podPickupStation}</p>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-slate-300">
+                      <td className="px-2 py-2 text-slate-300">
                         {formatDateTime(row.createdAt)}
                       </td>
-                      <td className="px-3 py-3 text-right">
+                      <td className="px-2 py-2 text-right">
                         <div className="flex flex-wrap justify-end gap-2">
                           {isPodPending || isPodDispatched ? (
                             <button
