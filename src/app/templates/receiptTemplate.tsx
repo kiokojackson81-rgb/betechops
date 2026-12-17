@@ -102,7 +102,18 @@ export default function renderReceiptTemplate(
   const isCompactReceipt = (items.length || 0) <= 5 && !notes && !itemWarrantyEntries;
   const isCompactProjectReceipt = Boolean(projectFlow?.isProject) && (items.length || 0) <= 2 && !notes;
   const receiptNumber = order.orderNumber || snapshot.serial || snapshot.serialNumber || "";
-  const receiptDateText = new Date(snapshot.generatedAt || Date.now()).toLocaleString();
+  const formatReceiptDate = (value: Date | string | number) =>
+    new Date(value).toLocaleString('en-KE', {
+      timeZone: 'Africa/Nairobi',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+  const receiptDateText = formatReceiptDate(snapshot.generatedAt || Date.now());
   const companyWebsite = "www.betech.co.ke";
   const companyWebsiteUrl = "https://www.betech.co.ke";
   const companyEmail = "info@betech.co.ke";
@@ -1814,7 +1825,7 @@ export default function renderReceiptTemplate(
     <div class="receipt-body">
     <div class="meta">
       <div class="meta-left">
-        <div><strong>Date:</strong> ${new Date(snapshot.generatedAt || Date.now()).toLocaleString()}</div>
+        <div><strong>Date:</strong> ${formatReceiptDate(snapshot.generatedAt || Date.now())}</div>
         <div><strong>M/S:</strong> ${snapshot.customerName || order?.customerName || ''}</div>
         <div><strong>Phone:</strong> ${phoneNumber || '-'}</div>
         <div><strong>Email:</strong> ${customerEmail || '-'}</div>
