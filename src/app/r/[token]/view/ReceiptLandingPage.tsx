@@ -48,7 +48,7 @@ export default function ReceiptLandingPage({ receipt, token, reviewUrl, offers, 
           {deliveryCancelled ? <p className="mt-1">This order has been cancelled. It will not be dispatched. Please place a new order if you would still like the item.</p> : deliveryFailed ? <div className="mt-1 space-y-2"><p>We could not complete this delivery.</p><p>Please <Link className="font-semibold underline" href="/shop">place a new order</Link> or contact Betech Customer Care for assistance.</p></div> : receipt.delivery.status === "delivered" ? <p className="mt-1">Your order has been delivered. Thank you for choosing Betech Solar Solutions.</p> : <DeliveryMessage delivery={receipt.delivery} balance={receipt.balance} />}
         </section> : null}
         {receipt.project ? <ProjectStatusCard project={receipt.project} /> : null}
-        {receipt.project && receipt.project.stage !== "CANCELLED" && receipt.balance > 0 && (receipt.project.paymentTerm !== "DEPOSIT_AND_BALANCE" || receipt.project.depositDueNow > 0) ? (
+        {receipt.project && receipt.project.stage !== "CANCELLED" && receipt.balance > 0 ? (
           <ProjectPaymentOptions token={token} balance={receipt.balance} amountDueNow={receipt.project.depositDueNow || receipt.balance} initialPhone={receipt.customerPhone} customerName={receipt.customerName} />
         ) : null}
         {receipt.delivery?.isRiderDelivery && receipt.delivery.paymentLabel === "Pay on delivery" && receipt.balance > 0 ? (
