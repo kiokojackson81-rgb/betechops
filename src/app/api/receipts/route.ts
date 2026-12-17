@@ -770,6 +770,13 @@ export async function GET(req: NextRequest) {
     const paymentCollectionMethod = String(
       rawData.paymentCollectionMethod ?? rawData.paymentMethod ?? "",
     ).trim().toUpperCase() || null;
+    // Historical/imported receipts can be written after the sale occurred.
+    // Match Paybill confirmations to the same effective receipt timestamp the
+    // admin list displays, rather than the later database insert time.
+    const receiptMatchTime =
+      getReceiptRecognitionDate(r) ??
+      r.generatedAt ??
+      r.createdAt;
     const mpesaExpressVerified = isMpesaExpressPaymentMethod(paymentCollectionMethod);
     // A Paybill tick must be earned by one specific successful C2B settlement
     // on this receipt's exact order. The test deliberately uses the Finance
@@ -781,17 +788,14 @@ export async function GET(req: NextRequest) {
       hasVerifiedPaybillSettlement((r.order as any).mpesaPayments, {
         orderId: r.order?.id,
         expectedAmount: total,
-        receiptCreatedAt: r.createdAt,
+        receiptCreatedAt: receiptMatchTime,
       });
     const paymentVerified = mpesaExpressVerified || paybillSettlementVerified;
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
       ["MPESA_EXPRESS", "MPESA_PAYBILL", "EQUITY_PAYBILL", "MPESA_TO_PHONE", "SPEEDAF_PAYBILL", "PESAPAL_PDQ", "DTB_PAYBILL", "ABSA_PAYBILL"].includes(paymentCollectionMethod || "");
 
-    const recognitionDate =
-      getReceiptRecognitionDate(r) ??
-      r.generatedAt ??
-      r.createdAt;
+    const recognitionDate = receiptMatchTime;
 
     return {
       id: r.id,
