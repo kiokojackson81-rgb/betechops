@@ -65,6 +65,8 @@ type ReceiptRow = {
   projectPaymentStatus?: string | null;
 };
 
+type MpesaReconciliationCandidate = { id: string; code: string; amount: number; payerName: string | null; accountReference: string | null; paidAt: string };
+
 type ReceiptSummary = {
   totalCount: number;
   totalValue: number;
@@ -660,6 +662,7 @@ export default function ReceiptsAdminClient({
   const [podActionId, setPodActionId] = useState<string | null>(null);
   const [podOutcome, setPodOutcome] = useState<PodOutcomeDraft | null>(null);
   const [podDispatch, setPodDispatch] = useState<PodDispatchDraft | null>(null);
+  const [mpesaReconciliation, setMpesaReconciliation] = useState<{ receipt: ReceiptRow; candidates: MpesaReconciliationCandidate[]; day: string; selectedId: string | null; loading: boolean; saving: boolean } | null>(null);
   const [projectActionId, setProjectActionId] = useState<string | null>(null);
   const [projectEditor, setProjectEditor] = useState<{
     stage: ReceiptProjectStage;
@@ -2493,6 +2496,37 @@ export default function ReceiptsAdminClient({
     const next = appliedFilters.paymentMethod === method ? "" : method;
     applyFilters({ paymentMethod: next });
   };
+  const openMpesaReconciliation = async (receipt: ReceiptRow) => {
+    setMpesaReconciliation({ receipt, candidates: [], day: "", selectedId: null, loading: true, saving: false });
+    try {
+      const response = await fetch(`/api/receipts/${encodeURIComponent(receipt.id)}/mpesa-reconciliation-candidates`, { cache: "no-store", credentials: "same-origin" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Unable to load same-day M-Pesa payments.");
+      setMpesaReconciliation({ receipt, candidates: payload.candidates || [], day: String(payload.day || ""), selectedId: null, loading: false, saving: false });
+    } catch (cause) {
+      setMpesaReconciliation(null);
+      showToast(cause instanceof Error ? cause.message : "Unable to load same-day M-Pesa payments.", "error");
+    }
+  };
+  const saveMpesaReconciliation = async () => {
+    if (!mpesaReconciliation?.selectedId) return;
+    const candidate = mpesaReconciliation.candidates.find((item) => item.id === mpesaReconciliation.selectedId);
+    if (!candidate) return;
+    setMpesaReconciliation({ ...mpesaReconciliation, saving: true });
+    try {
+      const response = await fetch(`/api/receipts/${encodeURIComponent(mpesaReconciliation.receipt.id)}/mpesa-reconciliation-candidates`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ paymentId: candidate.id }) });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "Unable to assign payment.");
+      }
+      showToast("Payment assigned and claimed. The receipt is now verified.", "success");
+      setMpesaReconciliation(null);
+      await loadRows(page, { silent: true });
+    } catch (cause) {
+      setMpesaReconciliation({ ...mpesaReconciliation, saving: false });
+      showToast(cause instanceof Error ? cause.message : "Unable to assign payment.", "error");
+    }
+  };
   return (
     <main className="w-full space-y-8">
       <section className="rounded-[32px] border border-white/10 bg-gradient-to-br from-slate-900/90 to-slate-950/70 p-6 shadow-[0_30px_70px_rgba(2,6,23,0.85)]">
@@ -3025,11 +3059,23 @@ export default function ReceiptsAdminClient({
                         {formatCurrency(row.total)}
                       </td>
                       <td className="px-3 py-3">
-                        <span
-                          className={`${badgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)}`}
-                        >
-                          {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
-                        </span>
+                        {row.paymentCollectionMethod === "MPESA_PAYBILL" && !row.paymentVerified && row.source === "pos" ? (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void openMpesaReconciliation(row);
+                            }}
+                            className={`${badgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)} transition hover:border-cyan-200 hover:bg-cyan-400/10`}
+                            title="Assign an unclaimed same-day M-Pesa payment"
+                          >
+                            {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
+                          </button>
+                        ) : (
+                          <span className={`${badgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)}`}>
+                            {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
+                          </span>
+                        )}
                         {row.paymentVerified ? (
                           <span
                             className="ml-2 inline-flex items-center text-emerald-300"
@@ -3150,6 +3196,41 @@ export default function ReceiptsAdminClient({
           )}
         </div>
       </section>
+      {mpesaReconciliation ? (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/80 p-4">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-cyan-400/30 bg-slate-950 p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.25em] text-cyan-200">M-Pesa PayBill</p>
+                <h3 className="mt-1 text-xl font-semibold text-white">Assign same-day payment</h3>
+                <p className="mt-2 text-sm text-slate-300">
+                  {mpesaReconciliation.receipt.orderRef || "This receipt"} · Nairobi day {mpesaReconciliation.day || "…"}
+                </p>
+              </div>
+              <button type="button" onClick={() => !mpesaReconciliation.saving && setMpesaReconciliation(null)} className="text-sm text-slate-300 hover:text-white" disabled={mpesaReconciliation.saving}>Close</button>
+            </div>
+            <p className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-sm text-amber-100">
+              Choose one unclaimed C2B payment from this receipt’s Nairobi calendar day. Saving claims its Safaricom code permanently, so it cannot be assigned to another receipt.
+            </p>
+            <div className="mt-4 space-y-2">
+              {mpesaReconciliation.loading ? <p className="py-8 text-center text-slate-400">Loading same-day payments…</p> : null}
+              {!mpesaReconciliation.loading && mpesaReconciliation.candidates.length === 0 ? <p className="py-8 text-center text-slate-400">No unclaimed coded M-Pesa payments were received on this day.</p> : null}
+              {!mpesaReconciliation.loading && mpesaReconciliation.candidates.map((candidate) => {
+                const selected = mpesaReconciliation.selectedId === candidate.id;
+                return <button key={candidate.id} type="button" onClick={() => setMpesaReconciliation({ ...mpesaReconciliation, selectedId: candidate.id })} className={`w-full rounded-2xl border p-4 text-left transition ${selected ? "border-emerald-300 bg-emerald-400/10" : "border-white/10 bg-slate-900 hover:border-cyan-300/50"}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-white">{candidate.code}</span><span className="font-semibold text-emerald-300">{formatCurrency(candidate.amount)}</span></div>
+                  <p className="mt-1 text-sm text-slate-300">{candidate.payerName || "Payer not supplied"}{candidate.accountReference ? ` · Account: ${candidate.accountReference}` : ""}</p>
+                  <p className="mt-1 text-xs text-slate-500">Received {formatDateTime(candidate.paidAt)}</p>
+                </button>;
+              })}
+            </div>
+            <div className="mt-5 flex justify-end gap-3">
+              <button type="button" onClick={() => setMpesaReconciliation(null)} disabled={mpesaReconciliation.saving} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Cancel</button>
+              <button type="button" onClick={() => void saveMpesaReconciliation()} disabled={!mpesaReconciliation.selectedId || mpesaReconciliation.loading || mpesaReconciliation.saving} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">{mpesaReconciliation.saving ? "Saving…" : "Save payment assignment"}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {drawerOpen && inlineDetailHost
         ? createPortal(
             <div className="rounded-[24px] border border-white/10 bg-[linear-gradient(180deg,rgba(15,23,42,.98),rgba(2,6,23,.98))] p-4 text-slate-100 shadow-[0_24px_80px_rgba(0,0,0,.35)] sm:p-5">
