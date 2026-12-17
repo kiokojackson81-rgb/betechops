@@ -42,7 +42,7 @@ describe("shared M-Pesa payment tick eligibility", () => {
     }], { orderId: "pos-68124" })).toBe(true);
   });
 
-  it("accepts a code-less linked STK confirmation only with its unique checkout, KSh 1 tolerance and 20-minute window", () => {
+  it("accepts a code-less linked STK confirmation when its account reference is matched to one exact order", () => {
     expect(hasVerifiedPaybillSettlement([{
       channel: "STK",
       status: "SUCCESS",

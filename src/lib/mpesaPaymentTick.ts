@@ -50,24 +50,16 @@ export function hasVerifiedPaybillSettlement(
       && trustedMatch;
     if (codedC2b) return true;
 
-    // A few Daraja STK confirmation records contain no Safaricom code. The
-    // checkout ID is unique, but is accepted only as tightly bounded evidence
-    // for the exact linked Paybill receipt; a later C2B settlement remains
-    // the canonical code-bearing record.
-    const paymentAmount = Number(payment.amount ?? payment.requestedAmount);
-    const receiptCreatedAt = target.receiptCreatedAt ? new Date(target.receiptCreatedAt).getTime() : NaN;
-    const paymentAt = payment.transactionAt ? new Date(payment.transactionAt).getTime() : NaN;
+    // Some PayBill flows retain the linked STK confirmation before the C2B
+    // settlement message is available. Once the account reference/prompt has
+    // linked that successful confirmation to one exact order, that immutable
+    // order link is sufficient for the receipt tick. Name/amount/time-only
+    // fallback matches do not qualify because they are not trusted matches.
     return payment.channel === "STK"
       && payment.status === "SUCCESS"
       && !payment.transactionId
       && Boolean(payment.checkoutRequestId || payment.id)
       && isExactTarget
-      && trustedMatch
-      && typeof target.expectedAmount === "number"
-      && Number.isFinite(paymentAmount)
-      && Math.abs(paymentAmount - target.expectedAmount) <= 1
-      && Number.isFinite(receiptCreatedAt)
-      && Number.isFinite(paymentAt)
-      && Math.abs(paymentAt - receiptCreatedAt) <= 20 * 60 * 1000;
+      && ["MATCHED_BY_REFERENCE", "MANUALLY_RECONCILED"].includes(mpesaPaymentMatchStatus(payment));
   });
 }
