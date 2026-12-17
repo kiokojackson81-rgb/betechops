@@ -40,7 +40,7 @@ export default function ReceiptLandingPage({ receipt, token, reviewUrl, offers, 
             <div><dt className="text-sm text-slate-600">Amount paid</dt><dd className="mt-1 break-words text-3xl font-extrabold tracking-tight text-emerald-900 sm:text-4xl">{receiptMoney(receipt.paid)}</dd></div>
             <div className="sm:border-l sm:border-emerald-200 sm:pl-5"><dt className="text-sm text-slate-600">Outstanding balance</dt><dd className="mt-1 break-words text-2xl font-bold text-emerald-900">{receiptMoney(receipt.balance)}</dd></div>
           </dl>
-          {receipt.project?.paymentTerm === "DEPOSIT_AND_BALANCE" && receipt.balance > 0 ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-bold">Deposit due now: {receiptMoney(receipt.project.depositDueNow)}</p><p className="mt-1">Project total: {receiptMoney(receipt.total)}. The remaining {receiptMoney(receipt.project.balanceAfterDeposit)} is due later under your project payment plan.</p></div> : null}
+          {receipt.project?.paymentTerm === "DEPOSIT_AND_BALANCE" && receipt.balance > 0 ? <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950"><p className="font-bold">Deposit received: {receiptMoney(receipt.project.depositPaid)}</p><p className="mt-1">Project total: {receiptMoney(receipt.total)}. Remaining balance: {receiptMoney(receipt.balance)}.</p></div> : null}
         </section>
         <PurchaseSummary receipt={receipt} pdf={pdf} />
         {receipt.delivery ? <section aria-label="Delivery status" className={`mt-4 rounded-xl border p-4 text-sm ${deliveryFailed || deliveryCancelled ? "border-rose-200 bg-rose-50 text-rose-900" : "border-sky-200 bg-sky-50 text-sky-950"}`}>
@@ -48,7 +48,7 @@ export default function ReceiptLandingPage({ receipt, token, reviewUrl, offers, 
           {deliveryCancelled ? <p className="mt-1">This order has been cancelled. It will not be dispatched. Please place a new order if you would still like the item.</p> : deliveryFailed ? <div className="mt-1 space-y-2"><p>We could not complete this delivery.</p><p>Please <Link className="font-semibold underline" href="/shop">place a new order</Link> or contact Betech Customer Care for assistance.</p></div> : receipt.delivery.status === "delivered" ? <p className="mt-1">Your order has been delivered. Thank you for choosing Betech Solar Solutions.</p> : <DeliveryMessage delivery={receipt.delivery} balance={receipt.balance} />}
         </section> : null}
         {receipt.project ? <ProjectStatusCard project={receipt.project} /> : null}
-        {receipt.project && receipt.project.stage !== "CANCELLED" && receipt.balance > 0 ? (
+        {receipt.project && receipt.project.stage !== "CANCELLED" && receipt.balance > 0 && (receipt.project.paymentTerm !== "DEPOSIT_AND_BALANCE" || receipt.project.depositDueNow > 0) ? (
           <ProjectPaymentOptions token={token} balance={receipt.balance} amountDueNow={receipt.project.depositDueNow || receipt.balance} initialPhone={receipt.customerPhone} customerName={receipt.customerName} />
         ) : null}
         {receipt.delivery?.isRiderDelivery && receipt.delivery.paymentLabel === "Pay on delivery" && receipt.balance > 0 ? (

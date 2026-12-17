@@ -378,13 +378,22 @@ export function buildReceiptProjectFlow(input: {
       : paymentTerm === "FULL_AFTER_INSTALLATION"
         ? projectValue
         : roundCurrency(Math.max(0, projectValue - depositRequiredAmount));
+  // In the POS project workflow the entered deposit is the money received at
+  // creation time, not a future promise. A separate explicit paid amount is
+  // still honoured for edited/imported records.
+  const shouldRecordConfiguredDeposit =
+    paymentTerm === "DEPOSIT_AND_BALANCE" &&
+    !hasMeaningfulValue(input.depositPaidAmount) &&
+    !hasMeaningfulValue(existing?.depositPaidAmount);
   const depositPaidAmount = roundCurrency(
     Math.max(
       0,
       Math.min(
         projectValue,
         Number(
-          input.depositPaidAmount ?? existing?.depositPaidAmount ?? 0,
+          shouldRecordConfiguredDeposit
+            ? depositRequiredAmount
+            : input.depositPaidAmount ?? existing?.depositPaidAmount ?? 0,
         ) || 0,
       ),
     ),

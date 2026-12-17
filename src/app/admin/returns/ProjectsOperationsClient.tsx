@@ -1887,7 +1887,7 @@ export default function ProjectsOperationsClient({
                                       {sendingReceiptId === row.id
                                         ? "Sending..."
                                         : row.projectStage === "RECEIPT_CREATED"
-                                          ? "Send Deposit Request"
+                                          ? "Send Project Receipt"
                                           : "Send Receipt"}
                                     </button>
                                     <button
@@ -2145,7 +2145,7 @@ export default function ProjectsOperationsClient({
                                       </>
                                     ) : null}
                                     <div className="sm:col-span-2 rounded-2xl border border-amber-400/25 bg-amber-400/5 px-4 py-3 text-xs leading-5 text-amber-100">
-                                      <strong>Payment plan:</strong> the deposit amount below is what the customer must pay now. Enter a value under <strong>received</strong> only after you have verified an actual payment; saving the plan never marks money as paid.
+                                      <strong>Payment plan:</strong> the deposit entered for a new project is recorded as received. The customer receipt and SMS will show that payment and the remaining balance.
                                     </div>
                                     <label className="block text-sm text-slate-300">
                                       Deposit received (verified only)

@@ -344,8 +344,24 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
     return NextResponse.json({ error: "Confirm that the customer has cleared the balance before completing this project." }, { status: 409 });
   }
   const paymentEdited = parsed.data.depositPaidAmount !== undefined || parsed.data.balancePaidAmount !== undefined;
+  const nextPaymentTerm = parsed.data.paymentTerm ?? existingProjectFlow?.paymentTerm;
+  const shouldRecordConfiguredDeposit =
+    nextPaymentTerm === "DEPOSIT_AND_BALANCE" &&
+    Number(parsed.data.depositPaidAmount ?? existingProjectFlow?.depositPaidAmount ?? 0) === 0 &&
+    Number(existingProjectFlow?.depositPaidAmount ?? 0) === 0;
+  const configuredDepositFlow = shouldRecordConfiguredDeposit
+    ? buildReceiptProjectFlow({
+        projectValue,
+        paymentTerm: nextPaymentTerm,
+        depositType: parsed.data.depositType ?? existingProjectFlow?.depositType,
+        depositValue: parsed.data.depositValue ?? existingProjectFlow?.depositValue,
+      })
+    : null;
+  const nextDepositPaidAmount = shouldRecordConfiguredDeposit
+    ? configuredDepositFlow?.depositRequiredAmount ?? 0
+    : parsed.data.depositPaidAmount ?? existingProjectFlow?.depositPaidAmount ?? 0;
   const nextPaid = confirmingPayment ? projectValue : paymentEdited
-    ? (parsed.data.depositPaidAmount ?? existingProjectFlow?.depositPaidAmount ?? 0) + (parsed.data.balancePaidAmount ?? existingProjectFlow?.balancePaidAmount ?? 0)
+    ? nextDepositPaidAmount + (parsed.data.balancePaidAmount ?? existingProjectFlow?.balancePaidAmount ?? 0)
     : recordedPaid;
   if (completing && nextPaid < projectValue) {
     return NextResponse.json({ error: "A completed project must be fully paid." }, { status: 409 });
@@ -395,15 +411,14 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
     depositValue: parsed.data.depositValue ?? existingProjectFlow?.depositValue,
     depositPercent:
       parsed.data.depositPercent ?? existingProjectFlow?.depositPercent,
-    depositPaidAmount:
-      parsed.data.depositPaidAmount ?? existingProjectFlow?.depositPaidAmount,
+    depositPaidAmount: nextDepositPaidAmount,
     depositPaymentMethod:
       parsed.data.depositPaymentMethod ??
       existingProjectFlow?.depositPaymentMethod,
     depositReference:
       parsed.data.depositReference ?? existingProjectFlow?.depositReference,
     balancePaidAmount:
-      confirmingPayment ? Math.max(0, projectValue - (parsed.data.depositPaidAmount ?? existingProjectFlow?.depositPaidAmount ?? 0)) : parsed.data.balancePaidAmount ?? existingProjectFlow?.balancePaidAmount,
+      confirmingPayment ? Math.max(0, projectValue - nextDepositPaidAmount) : parsed.data.balancePaidAmount ?? existingProjectFlow?.balancePaidAmount,
     balancePaymentMethod:
       parsed.data.balancePaymentMethod ??
       existingProjectFlow?.balancePaymentMethod,
