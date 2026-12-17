@@ -414,6 +414,24 @@ function createDrafts(context: ProjectNotificationContext): ProjectNotificationD
     }
   }
 
+  // Before a project is scheduled, this event is used to send the customer a
+  // clear payment request. It deliberately does not say that an installation
+  // is booked and it reports the required deposit separately from money
+  // actually received.
+  if (context.event === "PROJECT_BOOKING_UPDATED" && !isBookedContext(context)) {
+    const paymentRequestError = context.customerPhone
+      ? null
+      : "Missing customer phone number";
+    pushDraft(
+      "SMS",
+      "CUSTOMER",
+      "project_deposit_request_customer_sms",
+      context.customerName,
+      context.customerPhone,
+      paymentRequestError,
+    );
+  }
+
   if (context.event === "PROJECT_COMPLETED") {
     if (context.customerPhone) {
       pushDraft("WHATSAPP", "CUSTOMER", "project_completed_customer", context.customerName, context.customerPhone);
@@ -901,6 +919,9 @@ async function processDraft(
       } as Prisma.InputJsonValue;
     } else if (draft.channel === "SMS") {
       const body =
+        draft.templateKey === "project_deposit_request_customer_sms"
+          ? `Hi ${context.customerName}. Your project payment plan is ready. Deposit due now: KSh ${formatKenyaNumber(Math.max(0, context.depositRequired - context.depositPaid))}. Total project value: KSh ${formatKenyaNumber(context.projectValue)}. Amount received: KSh ${formatKenyaNumber(context.amountPaid)}. View payment options: ${context.receiptLink}. - Betech Solar Solutions`
+          :
         draft.templateKey === "project_booking_customer_sms"
           ? `Hi ${context.customerName}. Your installation has been booked. Project No: ${context.projectNumber}. Installation Date: ${formatKenyaDate(context.installationDate) || ""}. Paid: KSh ${formatKenyaNumber(context.amountPaid)}. Balance: KSh ${formatKenyaNumber(context.balance)}. Receipt: ${context.receiptLink}. - Betech Solar Solutions`
           : draft.templateKey === "project_technician_assigned_customer_sms"

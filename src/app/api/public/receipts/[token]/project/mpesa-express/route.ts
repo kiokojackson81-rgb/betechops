@@ -60,7 +60,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
   if (outstanding < 1) {
     return NextResponse.json({ error: "This project has no outstanding balance." }, { status: 409 });
   }
-  const maximum = Math.min(outstanding, MPESA_EXPRESS_MAX_AMOUNT);
+  const depositDue = flow.paymentTerm === "DEPOSIT_AND_BALANCE"
+    ? Math.max(0, Number(flow.depositRequiredAmount) - Number(flow.depositPaidAmount))
+    : outstanding;
+  const dueNow = Math.min(outstanding, depositDue || outstanding);
+  const maximum = Math.min(dueNow, MPESA_EXPRESS_MAX_AMOUNT);
   if (parsed.data.amount > maximum) {
     return NextResponse.json(
       { error: `M-Pesa Express is limited to KSh ${MPESA_EXPRESS_MAX_AMOUNT.toLocaleString("en-KE")} per prompt. Start with KSh ${maximum.toLocaleString("en-KE")} and pay the remaining balance in the next prompt.` },
@@ -77,8 +81,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
         customerType: "project",
         projectFlow: flow,
         installationPaymentState: "AWAITING_PAYMENT",
-        installationPaymentKind: "BALANCE",
-        installationPaymentDue: outstanding,
+        installationPaymentKind: flow.paymentTerm === "DEPOSIT_AND_BALANCE" && depositDue > 0 ? "DEPOSIT" : "BALANCE",
+        installationPaymentDue: dueNow,
         installationPaymentExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
         installationPaymentFailureReason: null,
       },
@@ -92,7 +96,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
       phoneNumber: parsed.data.phoneNumber,
       installmentAmount: parsed.data.amount,
     });
-    return NextResponse.json({ ok: true, ...result, outstanding, maximum }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ok: true, ...result, outstanding, dueNow, maximum }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to send the M-Pesa Express prompt.";
     await prisma.order.update({
@@ -103,8 +107,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ to
           customerType: "project",
           projectFlow: flow,
           installationPaymentState: "PAYMENT_FAILED",
-          installationPaymentKind: "BALANCE",
-          installationPaymentDue: outstanding,
+          installationPaymentKind: flow.paymentTerm === "DEPOSIT_AND_BALANCE" && depositDue > 0 ? "DEPOSIT" : "BALANCE",
+          installationPaymentDue: dueNow,
           installationPaymentFailureReason: message,
         },
       },

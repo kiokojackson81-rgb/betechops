@@ -1,8 +1,22 @@
 import { buildReceiptSnapshot } from "@/app/receipts/buildSnapshot";
 import renderReceiptTemplate from "@/app/templates/receiptTemplate";
-import { readReceiptProjectFlow } from "@/lib/receiptProjects";
+import { buildReceiptProjectFlow, readReceiptProjectFlow } from "@/lib/receiptProjects";
 
 describe("project receipt payment normalization", () => {
+  test("a configured deposit is due, not automatically recorded as paid", () => {
+    const flow = buildReceiptProjectFlow({
+      projectValue: 275000,
+      paymentTerm: "DEPOSIT_AND_BALANCE",
+      depositType: "AMOUNT",
+      depositValue: 50000,
+    });
+
+    expect(flow.depositRequiredAmount).toBe(50000);
+    expect(flow.depositPaidAmount).toBe(0);
+    expect(flow.depositPendingAmount).toBe(50000);
+    expect(flow.totalPaidAmount).toBe(0);
+  });
+
   test("completed stage does not fabricate payment", () => {
     const flow = readReceiptProjectFlow({
       isProject: true,

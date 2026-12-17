@@ -42,6 +42,20 @@ test("all purchase lines keep their quantities and amounts", () => {
   receipt.order.items.push({ id: "item-2", quantity: 2, sellingPrice: 250, product: { name: "Cable" } });
   expect(customerReceiptPresentation(receipt).items.map(i => [i.name, i.quantity, i.lineTotal])).toEqual([["Solar lamp", 1, 1000], ["Cable", 2, 500]]);
 });
+test("a deposit project presents only its unpaid deposit as payable now", () => {
+  const receipt = {
+    ...fixture(0),
+    data: {
+      projectFlow: {
+        isProject: true, stage: "RECEIPT_CREATED", paymentTerm: "DEPOSIT_AND_BALANCE", paymentStatus: "UNPAID",
+        projectValue: 1000, depositRequiredAmount: 300, depositPaidAmount: 0,
+      },
+    },
+  };
+  const model = customerReceiptPresentation(receipt);
+  expect(model.project?.depositDueNow).toBe(300);
+  expect(model.project?.balanceAfterDeposit).toBe(700);
+});
 test("preserves PDF actions and connects support, review, legal and privacy links", async () => {
   (prisma.receipt.findFirst as jest.Mock).mockResolvedValue(fixture());
   const html = renderToStaticMarkup(await Page({ params }));

@@ -40,6 +40,7 @@ export default function ReceiptLandingPage({ receipt, token, reviewUrl, offers, 
             <div><dt className="text-sm text-slate-600">Amount paid</dt><dd className="mt-1 break-words text-3xl font-extrabold tracking-tight text-emerald-900 sm:text-4xl">{receiptMoney(receipt.paid)}</dd></div>
             <div className="sm:border-l sm:border-emerald-200 sm:pl-5"><dt className="text-sm text-slate-600">Outstanding balance</dt><dd className="mt-1 break-words text-2xl font-bold text-emerald-900">{receiptMoney(receipt.balance)}</dd></div>
           </dl>
+          {receipt.project?.paymentTerm === "DEPOSIT_AND_BALANCE" && receipt.balance > 0 ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><p className="font-bold">Deposit due now: {receiptMoney(receipt.project.depositDueNow)}</p><p className="mt-1">Project total: {receiptMoney(receipt.total)}. The remaining {receiptMoney(receipt.project.balanceAfterDeposit)} is due later under your project payment plan.</p></div> : null}
         </section>
         <PurchaseSummary receipt={receipt} pdf={pdf} />
         {receipt.delivery ? <section aria-label="Delivery status" className={`mt-4 rounded-xl border p-4 text-sm ${deliveryFailed || deliveryCancelled ? "border-rose-200 bg-rose-50 text-rose-900" : "border-sky-200 bg-sky-50 text-sky-950"}`}>
@@ -48,7 +49,7 @@ export default function ReceiptLandingPage({ receipt, token, reviewUrl, offers, 
         </section> : null}
         {receipt.project ? <ProjectStatusCard project={receipt.project} /> : null}
         {receipt.project && receipt.project.stage !== "CANCELLED" && receipt.balance > 0 ? (
-          <ProjectPaymentOptions token={token} balance={receipt.balance} initialPhone={receipt.customerPhone} customerName={receipt.customerName} />
+          <ProjectPaymentOptions token={token} balance={receipt.balance} amountDueNow={receipt.project.depositDueNow || receipt.balance} initialPhone={receipt.customerPhone} customerName={receipt.customerName} />
         ) : null}
         {receipt.delivery?.isRiderDelivery && receipt.delivery.paymentLabel === "Pay on delivery" && receipt.balance > 0 ? (
           <ProjectPaymentOptions token={token} balance={receipt.balance} initialPhone={receipt.customerPhone} customerName={receipt.customerName} paymentMode="delivery" />

@@ -42,6 +42,13 @@ export function customerReceiptPresentation(receipt: {
   // receipts consistent even if they were created before `paidAt` was saved.
   const paid = deliveredPod ? total : amount(order.paidAmount);
   const balance = Math.round(Math.max(0, total - paid) * 100) / 100;
+  // For deposit projects the full balance remains outstanding, but only the
+  // unpaid part of the agreed deposit is due before installation. Keep these
+  // values distinct so a customer is never asked for the whole project value
+  // when the agreed first payment is smaller.
+  const depositDueNow = projectFlow?.paymentTerm === "DEPOSIT_AND_BALANCE"
+    ? Math.round(Math.min(balance, Math.max(0, amount(projectFlow.depositRequiredAmount) - amount(projectFlow.depositPaidAmount))) * 100) / 100
+    : Math.min(balance, total);
   const dates = [data.paymentDate, podDelivery.paidAt, deliveredPod ? podDelivery.deliveredAt : null, record(data.externalPayment).confirmedAt,
     record(data.adminPaymentConfirmation).confirmedAt, record(data.commissioningPaymentConfirmation).confirmedAt,
     ...(order.mpesaPayments || []).map(p => p.transactionAt), ...(order.layawayPlan?.payments || []).map(p => p.paidAt)]
@@ -132,6 +139,11 @@ export function customerReceiptPresentation(receipt: {
           stage: projectFlow.stage,
           stageLabel: formatProjectStage(projectFlow.stage),
           scheduledDate: formatProjectDate(projectFlow.scheduledDate),
+          paymentTerm: projectFlow.paymentTerm,
+          depositRequired: amount(projectFlow.depositRequiredAmount),
+          depositPaid: Math.min(paid, amount(projectFlow.depositRequiredAmount)),
+          depositDueNow,
+          balanceAfterDeposit: Math.max(0, balance - depositDueNow),
         }
       : null,
     delivery: isDelivery

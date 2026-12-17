@@ -378,19 +378,13 @@ export function buildReceiptProjectFlow(input: {
       : paymentTerm === "FULL_AFTER_INSTALLATION"
         ? projectValue
         : roundCurrency(Math.max(0, projectValue - depositRequiredAmount));
-  const shouldAssumeDepositWasPaid =
-    paymentTerm === "DEPOSIT_AND_BALANCE" &&
-    !hasMeaningfulValue(input.depositPaidAmount) &&
-    !hasMeaningfulValue(existing?.depositPaidAmount);
   const depositPaidAmount = roundCurrency(
     Math.max(
       0,
       Math.min(
         projectValue,
         Number(
-          shouldAssumeDepositWasPaid
-            ? depositRequiredAmount
-            : input.depositPaidAmount ?? existing?.depositPaidAmount ?? 0,
+          input.depositPaidAmount ?? existing?.depositPaidAmount ?? 0,
         ) || 0,
       ),
     ),

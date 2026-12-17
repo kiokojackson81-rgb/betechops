@@ -1259,19 +1259,31 @@ async function applyConfirmedPaymentInTransaction(
     total = projectValue;
     const existingFlow = readReceiptProjectFlow(receiptData.projectFlow ?? metadata.projectFlow);
     const paymentTerm = String(existingFlow?.paymentTerm || metadata.installationPaymentTerm || receiptData.installationPaymentTerm || "FULL_BEFORE_INSTALLATION");
-    const isBalancePrompt = String(metadata.installationPaymentKind || "").toUpperCase() === "BALANCE" || payment.channel === "C2B";
     const existingDepositPaid = Math.max(0, Number(existingFlow?.depositPaidAmount ?? 0));
     const existingBalancePaid = Math.max(0, Number(existingFlow?.balancePaidAmount ?? 0));
+    const depositRequired = Math.max(0, Number(existingFlow?.depositRequiredAmount ?? 0));
+    // Direct PayBill C2B payments do not carry an STK request kind. Apply the
+    // first payment to the configured deposit, then apply later payments to
+    // the project balance. This keeps the project ledger and customer receipt
+    // in agreement.
+    const isDepositPayment =
+      String(metadata.installationPaymentKind || "").toUpperCase() === "DEPOSIT" ||
+      (payment.channel === "C2B" && paymentTerm === "DEPOSIT_AND_BALANCE" && existingDepositPaid < depositRequired);
+    const isBalancePrompt = !isDepositPayment;
+    const depositApplied = isDepositPayment
+      ? Math.min(amount, Math.max(0, (depositRequired || projectValue) - existingDepositPaid))
+      : 0;
+    const balanceApplied = Math.max(0, amount - depositApplied);
     const flow = buildReceiptProjectFlow({
       existing: existingFlow as unknown as Record<string, unknown> | null,
       stage: existingFlow?.stage || "RECEIPT_CREATED", paymentTerm, projectValue,
       depositPercent: existingFlow?.depositPercent ?? toNumber(metadata.installationDepositPercent || receiptData.installationDepositPercent),
-      depositPaidAmount: isBalancePrompt ? existingDepositPaid : paidAfter,
-      depositPaymentMethod: isBalancePrompt ? existingFlow?.depositPaymentMethod : "MPESA",
-      depositReference: isBalancePrompt ? existingFlow?.depositReference : input.receiptNumber || payment.receiptNumber,
-      balancePaidAmount: isBalancePrompt ? existingBalancePaid + amount : existingBalancePaid,
-      balancePaymentMethod: isBalancePrompt ? "MPESA" : existingFlow?.balancePaymentMethod,
-      balanceReference: isBalancePrompt ? input.receiptNumber || payment.receiptNumber : existingFlow?.balanceReference,
+      depositPaidAmount: isDepositPayment ? existingDepositPaid + depositApplied : existingDepositPaid,
+      depositPaymentMethod: isDepositPayment ? "MPESA" : existingFlow?.depositPaymentMethod,
+      depositReference: isDepositPayment ? input.receiptNumber || payment.receiptNumber : existingFlow?.depositReference,
+      balancePaidAmount: isBalancePrompt ? existingBalancePaid + amount : existingBalancePaid + balanceApplied,
+      balancePaymentMethod: isBalancePrompt || balanceApplied > 0 ? "MPESA" : existingFlow?.balancePaymentMethod,
+      balanceReference: isBalancePrompt || balanceApplied > 0 ? input.receiptNumber || payment.receiptNumber : existingFlow?.balanceReference,
       amountPaidTotal: paidAfter,
       scheduledDate: existingFlow?.scheduledDate ?? null, postedReceiptNumber: order.orderNumber,
       internalNotes: isBalancePrompt ? "Project balance confirmed by M-Pesa Express." : "Installation booking confirmed by M-Pesa STK payment.",

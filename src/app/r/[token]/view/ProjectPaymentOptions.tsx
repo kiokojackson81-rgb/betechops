@@ -26,13 +26,14 @@ function CopyValue({ label, value, copyable = true }: { label: string; value: st
   </div>;
 }
 
-export default function ProjectPaymentOptions({ token, balance, initialPhone, customerName, paymentMode = "project" }: { token: string; balance: number; initialPhone: string | null; customerName: string; paymentMode?: "project" | "delivery" }) {
+export default function ProjectPaymentOptions({ token, balance, amountDueNow, initialPhone, customerName, paymentMode = "project" }: { token: string; balance: number; amountDueNow?: number; initialPhone: string | null; customerName: string; paymentMode?: "project" | "delivery" }) {
   const paymentPath = `/api/public/receipts/${encodeURIComponent(token)}/${paymentMode}`;
   const pesapalPath = `/api/public/receipts/${encodeURIComponent(token)}/pesapal`;
-  const paymentLabel = paymentMode === "delivery" ? "delivery balance" : "project balance";
-  const maximum = Math.min(Math.max(0, Math.round(balance)), MPESA_EXPRESS_LIMIT);
-  const paybillAmount = balance > MPESA_EXPRESS_LIMIT ? MPESA_EXPRESS_LIMIT : balance;
-  const paybillRemainder = Math.max(0, balance - paybillAmount);
+  const paymentLabel = paymentMode === "delivery" ? "delivery balance" : amountDueNow && amountDueNow < balance ? "project deposit" : "project balance";
+  const paymentDue = Math.min(balance, Math.max(0, amountDueNow ?? balance));
+  const maximum = Math.min(Math.round(paymentDue), MPESA_EXPRESS_LIMIT);
+  const paybillAmount = paymentDue > MPESA_EXPRESS_LIMIT ? MPESA_EXPRESS_LIMIT : paymentDue;
+  const paybillRemainder = Math.max(0, paymentDue - paybillAmount);
   const paybillAccountName = customerName.trim().split(/\s+/)[0] || "Customer";
   const [phone, setPhone] = useState(initialPhone || "");
   const [editingPhone, setEditingPhone] = useState(!initialPhone);
@@ -43,7 +44,7 @@ export default function ProjectPaymentOptions({ token, balance, initialPhone, cu
   const [pesapalBusy, setPesapalBusy] = useState(false);
 
   const selectedAmount = useMemo(() => Math.max(0, Math.round(Number(amount))), [amount]);
-  const balanceAfterThisPrompt = Math.max(0, balance - selectedAmount);
+  const balanceAfterThisPrompt = Math.max(0, paymentDue - selectedAmount);
 
   useEffect(() => {
     if (!checkoutRequestId || state !== "pending") return;
@@ -125,7 +126,7 @@ export default function ProjectPaymentOptions({ token, balance, initialPhone, cu
 
   const busy = state === "sending" || state === "pending";
   return <section aria-labelledby="project-payment-heading" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5 sm:p-6">
-    <div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white"><ShieldCheck aria-hidden="true" /></span><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800">Secure payment options</p><h2 id="project-payment-heading" className="mt-1 text-xl font-bold text-slate-900">Pay your {paymentLabel}</h2><p className="mt-1 text-sm leading-6 text-slate-700">Outstanding balance: <strong>{receiptMoney(balance)}</strong>. Choose the payment method that works best for you.</p></div></div>
+    <div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white"><ShieldCheck aria-hidden="true" /></span><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800">Secure payment options</p><h2 id="project-payment-heading" className="mt-1 text-xl font-bold text-slate-900">Pay your {paymentLabel}</h2><p className="mt-1 text-sm leading-6 text-slate-700">Pay now: <strong>{receiptMoney(paymentDue)}</strong>. Total project balance: <strong>{receiptMoney(balance)}</strong>.</p></div></div>
 
     <div className="mt-5 grid gap-4">
       <section className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">

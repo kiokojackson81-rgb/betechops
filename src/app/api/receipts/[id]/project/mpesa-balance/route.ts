@@ -29,18 +29,22 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!flow) return NextResponse.json({ error: "This receipt is not a project receipt." }, { status: 400 });
   const outstanding = Math.max(0, Number(receipt.order.totalAmount) - Number(receipt.order.paidAmount));
   if (outstanding < 1) return NextResponse.json({ error: "This project has no outstanding balance." }, { status: 409 });
+  const depositDue = flow.paymentTerm === "DEPOSIT_AND_BALANCE"
+    ? Math.max(0, Number(flow.depositRequiredAmount) - Number(flow.depositPaidAmount))
+    : 0;
+  const dueNow = Math.min(outstanding, depositDue || outstanding);
 
   const metadata = receipt.order.metadata && typeof receipt.order.metadata === "object" && !Array.isArray(receipt.order.metadata) ? receipt.order.metadata as Record<string, unknown> : {};
   await prisma.order.update({
     where: { id: receipt.order.id },
-    data: { metadata: { ...metadata, customerType: "project", projectFlow: flow, installationPaymentState: "AWAITING_PAYMENT", installationPaymentKind: "BALANCE", installationPaymentDue: outstanding, installationPaymentExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(), installationPaymentFailureReason: null } },
+    data: { metadata: { ...metadata, customerType: "project", projectFlow: flow, installationPaymentState: "AWAITING_PAYMENT", installationPaymentKind: depositDue > 0 ? "DEPOSIT" : "BALANCE", installationPaymentDue: dueNow, installationPaymentExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(), installationPaymentFailureReason: null } },
   });
   try {
-    const result = await initiateStkPushForResource({ resourceType: "INSTALLATION_PROJECT", reference: receipt.order.orderNumber, phoneNumber: parsed.data.phoneNumber || receipt.order.customerPhone || undefined });
-    return NextResponse.json({ ok: true, ...result, outstanding }, { headers: { "Cache-Control": "no-store" } });
+    const result = await initiateStkPushForResource({ resourceType: "INSTALLATION_PROJECT", reference: receipt.order.orderNumber, phoneNumber: parsed.data.phoneNumber || receipt.order.customerPhone || undefined, installmentAmount: dueNow });
+    return NextResponse.json({ ok: true, ...result, outstanding, dueNow }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to send the M-Pesa Express prompt.";
-    await prisma.order.update({ where: { id: receipt.order.id }, data: { metadata: { ...metadata, installationPaymentState: "PAYMENT_FAILED", installationPaymentKind: "BALANCE", installationPaymentDue: outstanding, installationPaymentFailureReason: message } } }).catch(() => undefined);
+    await prisma.order.update({ where: { id: receipt.order.id }, data: { metadata: { ...metadata, installationPaymentState: "PAYMENT_FAILED", installationPaymentKind: depositDue > 0 ? "DEPOSIT" : "BALANCE", installationPaymentDue: dueNow, installationPaymentFailureReason: message } } }).catch(() => undefined);
     return NextResponse.json({ error: message }, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
 }

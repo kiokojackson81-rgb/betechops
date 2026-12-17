@@ -1098,7 +1098,9 @@ export default function ProjectsOperationsClient({
     const eventType =
       row.projectStage === "COMPLETED_POSTED"
         ? "PROJECT_COMPLETED"
-        : "PROJECT_BOOKED";
+        : row.projectStage === "PROJECT_SCHEDULED"
+          ? "PROJECT_BOOKED"
+          : "PROJECT_BOOKING_UPDATED";
     setSendingReceiptId(row.id);
     try {
       const res = await fetch(
@@ -1884,7 +1886,9 @@ export default function ProjectsOperationsClient({
                                     >
                                       {sendingReceiptId === row.id
                                         ? "Sending..."
-                                        : "Send Receipt"}
+                                        : row.projectStage === "RECEIPT_CREATED"
+                                          ? "Send Deposit Request"
+                                          : "Send Receipt"}
                                     </button>
                                     <button
                                       type="button"
@@ -2140,8 +2144,11 @@ export default function ProjectsOperationsClient({
                                         </label>
                                       </>
                                     ) : null}
+                                    <div className="sm:col-span-2 rounded-2xl border border-amber-400/25 bg-amber-400/5 px-4 py-3 text-xs leading-5 text-amber-100">
+                                      <strong>Payment plan:</strong> the deposit amount below is what the customer must pay now. Enter a value under <strong>received</strong> only after you have verified an actual payment; saving the plan never marks money as paid.
+                                    </div>
                                     <label className="block text-sm text-slate-300">
-                                      Deposit paid amount
+                                      Deposit received (verified only)
                                       <input
                                         type="number"
                                         min={0}
@@ -2156,7 +2163,7 @@ export default function ProjectsOperationsClient({
                                       />
                                     </label>
                                     <label className="block text-sm text-slate-300">
-                                      Deposit payment method
+                                      Deposit received by
                                       <select
                                         value={editor.depositPaymentMethod}
                                         onChange={(event) =>
@@ -2177,7 +2184,7 @@ export default function ProjectsOperationsClient({
                                       </select>
                                     </label>
                                     <label className="block text-sm text-slate-300 sm:col-span-2">
-                                      Deposit reference
+                                      Verified deposit reference
                                       <input
                                         type="text"
                                         value={editor.depositReference}
