@@ -213,6 +213,20 @@ function normalizedPersonName(value: string | null | undefined) {
   return String(value || "").normalize("NFKD").replace(/[^a-zA-Z0-9]/g, "").toLocaleLowerCase("en-KE");
 }
 
+function normalizedNameTokens(value: string | null | undefined) {
+  return String(value || "")
+    .normalize("NFKD")
+    .split(/[^a-zA-Z0-9]+/)
+    .map((token) => token.toLocaleLowerCase("en-KE"))
+    .filter((token) => token.length >= 3);
+}
+
+function paybillExpectedAmount(order: { totalAmount: unknown; paidAmount: unknown }) {
+  const total = toNumber(order.totalAmount);
+  const paid = toNumber(order.paidAmount);
+  return paid >= total && total > 0 ? total : Math.max(0, total - paid);
+}
+
 /**
  * POS Paybill shows the customer first name as the account prompt. It is a
  * reference/prompt match only when that prompt, amount and selected M-Pesa
@@ -240,12 +254,10 @@ async function findRecentPaybillPromptTarget(input: {
     const data = paymentMetadata(order.receipt?.data);
     const selectedPaybill = String(data.paymentCollectionMethod || data.paymentMethod || "").trim().toUpperCase() === "MPESA_PAYBILL";
     const firstName = normalizedPersonName(String(order.customerName || "").trim().split(/\s+/)[0]);
-    const total = toNumber(order.totalAmount);
-    const paid = toNumber(order.paidAmount);
     // POS historically marks a selected manual Paybill receipt as paid at
-    // creation. For that one receipt state, the expected Paybill amount is
-    // its total; otherwise it is the real outstanding balance.
-    const expectedAmount = paid >= total && total > 0 ? total : Math.max(0, total - paid);
+    // creation. For that one receipt state, use its total; otherwise use the
+    // real outstanding balance.
+    const expectedAmount = paybillExpectedAmount(order);
     return selectedPaybill && firstName === prompt && Math.abs(expectedAmount - input.amount) <= 1;
   });
   if (matches.length !== 1) return null;
@@ -265,10 +277,7 @@ async function findRecentUniquePaybillAmountTarget(input: { amount: number; tran
   const matches = candidates.filter((order) => {
     const data = paymentMetadata(order.receipt?.data);
     const selectedPaybill = String(data.paymentCollectionMethod || data.paymentMethod || "").trim().toUpperCase() === "MPESA_PAYBILL";
-    const total = toNumber(order.totalAmount);
-    const paid = toNumber(order.paidAmount);
-    const expectedAmount = paid >= total && total > 0 ? total : Math.max(0, total - paid);
-    return selectedPaybill && Math.abs(expectedAmount - input.amount) <= 1;
+    return selectedPaybill && Math.abs(paybillExpectedAmount(order) - input.amount) <= 1;
   });
   if (matches.length !== 1) return null;
   const order = matches[0];
@@ -278,12 +287,13 @@ async function findRecentUniquePaybillAmountTarget(input: { amount: number; tran
 /**
  * Safe fallback for direct PayBill payments whose account reference was
  * omitted or mistyped. A different payer phone is explicitly allowed: the
- * only automatic match is one unique, newly-created receipt with the exact
- * amount and the same customer/payer name after case and punctuation folding.
+ * only automatic match is one unique, newly-created receipt with a KSh 1
+ * amount tolerance and at least one meaningful customer-name token contained
+ * in the M-Pesa payer message, after case/spacing/punctuation normalization.
  */
 async function findRecentPaybillReceiptTarget(input: { amount: number; transactionAt: Date | null; payerName: string | null }): Promise<PaymentTarget | null> {
-  const payerName = normalizedPersonName(input.payerName);
-  if (!payerName || input.amount <= 0) return null;
+  const payerTokens = new Set(normalizedNameTokens(input.payerName));
+  if (!payerTokens.size || input.amount <= 0) return null;
   const paidAt = input.transactionAt || new Date();
   const createdAfter = new Date(paidAt.getTime() - 20 * 60 * 1000);
   const candidates = await prisma.order.findMany({
@@ -291,11 +301,15 @@ async function findRecentPaybillReceiptTarget(input: { amount: number; transacti
       status: { not: "CANCELED" },
       receipt: { is: { generatedAt: { gte: createdAfter, lte: paidAt } } },
     },
-    select: { id: true, orderNumber: true, customerName: true, customerPhone: true, totalAmount: true, paidAmount: true },
+    select: { id: true, orderNumber: true, customerName: true, customerPhone: true, totalAmount: true, paidAmount: true, receipt: { select: { data: true } } },
   });
   const matches = candidates.filter((order) => {
-    const outstanding = Math.max(0, toNumber(order.totalAmount) - toNumber(order.paidAmount));
-    return Math.abs(outstanding - input.amount) < 0.001 && normalizedPersonName(order.customerName) === payerName;
+    const data = paymentMetadata(order.receipt?.data);
+    const selectedPaybill = String(data.paymentCollectionMethod || data.paymentMethod || "").trim().toUpperCase() === "MPESA_PAYBILL";
+    const customerTokens = normalizedNameTokens(order.customerName);
+    return selectedPaybill
+      && Math.abs(paybillExpectedAmount(order) - input.amount) <= 1
+      && customerTokens.some((token) => payerTokens.has(token));
   });
   if (matches.length !== 1) return null;
   const order = matches[0];
@@ -1564,15 +1578,16 @@ export async function handleC2bConfirmation(payload: unknown) {
   const referenceTarget = await findPaymentTarget(reference) ?? await findLppPaymentTarget(reference) ?? await findInstallationProjectC2bTarget(reference);
   const promptTarget = referenceTarget ? null : await findRecentPaybillPromptTarget({ amount, transactionAt, accountReference: reference, payerName });
   const amountTarget = referenceTarget || promptTarget ? null : await findRecentUniquePaybillAmountTarget({ amount, transactionAt });
-  const target = referenceTarget ?? promptTarget ?? amountTarget ?? await findRecentPaybillReceiptTarget({ amount, transactionAt, payerName });
+  const nameTarget = referenceTarget || promptTarget || amountTarget ? null : await findRecentPaybillReceiptTarget({ amount, transactionAt, payerName });
+  const target = referenceTarget ?? promptTarget ?? amountTarget ?? nameTarget;
   const matchDescription = referenceTarget
     ? "C2B payment received"
     : promptTarget
       ? "C2B payment received; matched by PayBill account prompt."
     : amountTarget
       ? "C2B payment received; matched by unique exact amount and time."
-    : target
-      ? "Auto-matched PayBill payment: exact amount, normalized customer name, and receipt created within 20 minutes."
+    : nameTarget
+      ? "C2B payment received; matched by customer name, amount and time."
       : "Could not match BillRefNumber to a Betech order or invoice";
   const payment = await prisma.mpesaPayment.create({
     data: {
@@ -1670,14 +1685,22 @@ export async function recoverRecentPaybillPromptMatches(limit = 100) {
       accountReference: payment.accountReference || "",
       payerName: payerNameFromMpesaPayload(payment.callbackPayload),
     });
-    const target = promptTarget ?? await findRecentUniquePaybillAmountTarget({
+    const amountTarget = promptTarget ? null : await findRecentUniquePaybillAmountTarget({
       amount: toNumber(payment.amount),
       transactionAt: payment.transactionAt,
     });
+    const nameTarget = promptTarget || amountTarget ? null : await findRecentPaybillReceiptTarget({
+      amount: toNumber(payment.amount),
+      transactionAt: payment.transactionAt,
+      payerName: payerNameFromMpesaPayload(payment.callbackPayload),
+    });
+    const target = promptTarget ?? amountTarget ?? nameTarget;
     if (!target || target.kind !== "ORDER") continue;
     const resultDescription = promptTarget
       ? "C2B payment received; matched by PayBill account prompt."
-      : "C2B payment received; matched by unique exact amount and time.";
+      : amountTarget
+        ? "C2B payment received; matched by unique exact amount and time."
+        : "C2B payment received; matched by customer name, amount and time.";
     const claimed = await prisma.mpesaPayment.updateMany({
       where: { id: payment.id, status: "UNMATCHED" },
       data: {
