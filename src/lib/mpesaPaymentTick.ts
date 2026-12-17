@@ -42,7 +42,7 @@ export function hasVerifiedPaybillSettlement(
       : target.websiteOrderId
         ? payment.websiteOrderId === target.websiteOrderId
         : false;
-    const trustedMatch = ["MATCHED_BY_REFERENCE", "MATCHED_BY_UNIQUE_AMOUNT"].includes(mpesaPaymentMatchStatus(payment));
+    const trustedMatch = ["MATCHED_BY_REFERENCE", "MATCHED_BY_UNIQUE_AMOUNT", "MANUALLY_RECONCILED"].includes(mpesaPaymentMatchStatus(payment));
     const codedC2b = payment.channel === "C2B"
       && payment.status === "SUCCESS"
       && Boolean(payment.transactionId)

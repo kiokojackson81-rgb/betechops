@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { formatInTimeZone } from "date-fns-tz";
 import { reconcileUnmatchedMpesaPayment } from "@/lib/mpesa";
+import { prisma } from "@/lib/prisma";
 import { requireWebsiteOrdersAdmin } from "@/lib/websiteOrders";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +15,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const targetId = String(body.targetId || "").trim();
   if (body.confirm !== true) return NextResponse.json({ ok: false, error: "Explicit reconciliation confirmation is required" }, { status: 400 });
   if (!targetKind || !targetId) return NextResponse.json({ ok: false, error: "Select an order before reconciling" }, { status: 400 });
+
+  const [payment, target] = await Promise.all([
+    prisma.mpesaPayment.findUnique({ where: { id }, select: { transactionAt: true, createdAt: true } }),
+    targetKind === "ORDER"
+      ? prisma.order.findUnique({ where: { id: targetId }, select: { createdAt: true } })
+      : prisma.websiteOrder.findUnique({ where: { id: targetId }, select: { createdAt: true } }),
+  ]);
+  if (!payment || !target) return NextResponse.json({ ok: false, error: "The selected payment or receipt was not found" }, { status: 404 });
+  const paymentDay = formatInTimeZone(payment.transactionAt || payment.createdAt, "Africa/Nairobi", "yyyy-MM-dd");
+  const receiptDay = formatInTimeZone(target.createdAt, "Africa/Nairobi", "yyyy-MM-dd");
+  if (paymentDay !== receiptDay) {
+    return NextResponse.json({ ok: false, error: "For reconciliation, select a receipt created on the same Nairobi calendar day as this payment." }, { status: 400 });
+  }
 
   try {
     const result = await reconcileUnmatchedMpesaPayment({ paymentId: id, target: { kind: targetKind, id: targetId }, actorId: guard.userId });

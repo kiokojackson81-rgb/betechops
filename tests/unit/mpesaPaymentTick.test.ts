@@ -19,10 +19,10 @@ describe("shared M-Pesa payment tick eligibility", () => {
     ], { orderId: "pos-68124" })).toBe(true);
   });
 
-  it("does not accept an STK event, fallback match, manual match, or a settlement linked elsewhere", () => {
+  it("does not accept an STK event, fallback match, or a settlement linked elsewhere; an approved manual reconciliation qualifies", () => {
     expect(hasVerifiedPaybillSettlement([{ ...directPaybillSettlement, channel: "STK" }], { orderId: "pos-68124" })).toBe(false);
     expect(hasVerifiedPaybillSettlement([{ ...directPaybillSettlement, resultDescription: "Auto-matched PayBill payment: exact amount, normalized customer name, and receipt created within 20 minutes." }], { orderId: "pos-68124" })).toBe(false);
-    expect(hasVerifiedPaybillSettlement([{ ...directPaybillSettlement, resultDescription: "Manually reconciled by finance operations. Original PayBill payment had no automatic match." }], { orderId: "pos-68124" })).toBe(false);
+    expect(hasVerifiedPaybillSettlement([{ ...directPaybillSettlement, resultDescription: "Manually reconciled by finance operations. Original PayBill payment had no automatic match." }], { orderId: "pos-68124" })).toBe(true);
     expect(hasVerifiedPaybillSettlement([{ ...directPaybillSettlement, orderId: "another-order" }], { orderId: "pos-68124" })).toBe(false);
     expect(hasVerifiedPaybillSettlement([{
       ...directPaybillSettlement,
