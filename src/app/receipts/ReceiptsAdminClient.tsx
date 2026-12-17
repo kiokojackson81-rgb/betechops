@@ -430,6 +430,12 @@ const csvEscape = (value: string | number | null | undefined) => {
 const badgeBaseClass =
   "inline-flex items-center justify-center rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.3em]";
 
+// Payment labels can be long (for example, M-Pesa Paybill). Keep them more
+// compact than the general status badges so the Order and Status columns stay
+// visible without horizontal scrolling.
+const paymentBadgeBaseClass =
+  "inline-flex items-center justify-center rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.22em]";
+
 const DOC_BADGE_VARIANTS: Record<string, string> = {
   RECEIPT: "border border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
   INVOICE: "border border-amber-500/30 bg-amber-500/10 text-amber-200",
@@ -3079,13 +3085,13 @@ export default function ReceiptsAdminClient({
                               event.stopPropagation();
                               void openMpesaReconciliation(row);
                             }}
-                            className={`${badgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)} transition hover:border-cyan-200 hover:bg-cyan-400/10`}
+                            className={`${paymentBadgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)} transition hover:border-cyan-200 hover:bg-cyan-400/10`}
                             title="Assign an unclaimed same-day M-Pesa payment"
                           >
                             {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
                           </button>
                         ) : (
-                          <span className={`${badgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)}`}>
+                          <span className={`${paymentBadgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)}`}>
                             {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
                           </span>
                         )}
