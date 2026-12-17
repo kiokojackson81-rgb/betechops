@@ -1026,7 +1026,14 @@ export default function ReceiptFormClient({ onCreated, showHero = true }: Receip
       const receiptNumber = String(receipt.receiptNumber || receipt.order?.orderNumber || receiptId);
       const customerName = String(receipt.order?.customerName || "Customer");
       const amount = Number(receipt.order?.totalAmount || 0).toLocaleString("en-KE");
-      const createdAt = new Date(receipt.generatedAt || receipt.createdAt).toLocaleString("en-KE");
+      const createdAt = new Date(receipt.generatedAt || receipt.createdAt).toLocaleString("en-KE", {
+        timeZone: "Africa/Nairobi",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
       const confirmed = window.confirm(`REPRINT — NOT A NEW PAYMENT\n\nReceipt: ${receiptNumber}\nCustomer: ${customerName}\nDate: ${createdAt}\nAmount: KES ${amount}\n\nContinue to reprint this existing receipt?`);
       if (!confirmed) {
         receiptWindow.close();

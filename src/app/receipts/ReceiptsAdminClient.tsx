@@ -294,7 +294,14 @@ const formatCurrency = (value: number | string | null | undefined) => {
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return "-";
-  return new Date(value).toLocaleString();
+  return new Date(value).toLocaleString("en-KE", {
+    timeZone: "Africa/Nairobi",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 };
 
 const formatDateInput = (date: Date) =>

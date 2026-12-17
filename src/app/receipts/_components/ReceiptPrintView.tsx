@@ -153,7 +153,14 @@ export default function ReceiptPrintView({ data, mode = "editor" }: Props) {
 
       <div className="mb-2 flex justify-between text-xs">
         <div>
-          <span className="font-semibold">Date:</span> {date.toLocaleString()}
+          <span className="font-semibold">Date:</span> {date.toLocaleString("en-KE", {
+            timeZone: "Africa/Nairobi",
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
         </div>
           <div>
           <span className="font-semibold">{numberLabel}</span> {data?.serial}
