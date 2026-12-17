@@ -16,6 +16,7 @@ function useOutside(ref: React.RefObject<HTMLElement | null>, onClose: () => voi
 
 export default function AdminUserMenu({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   useOutside(ref, () => setOpen(false));
 
@@ -26,6 +27,23 @@ export default function AdminUserMenu({ compact = false }: { compact?: boolean }
   const name = session?.user?.name ?? session?.user?.email ?? "Admin";
   const image = session?.user?.image;
   const initial = (name && name.length) ? name.charAt(0).toUpperCase() : "A";
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setOpen(false);
+    try {
+      // Remove only app-local navigation/print state; the server session is
+      // still ended by NextAuth below.
+      window.sessionStorage.clear();
+      const result = await signOut({ callbackUrl: "/login", redirect: false });
+      window.location.replace(result?.url || "/login");
+    } catch {
+      // A navigation fallback prevents an inaccessible admin page if the
+      // browser loses the sign-out response after the cookie was cleared.
+      window.location.replace("/login");
+    }
+  };
 
   return (
     <div className="relative" ref={ref}>
@@ -50,7 +68,9 @@ export default function AdminUserMenu({ compact = false }: { compact?: boolean }
         <div role="menu" className="absolute right-0 mt-2 w-48 rounded-lg border border-white/10 bg-[var(--panel,#121723)] shadow-lg p-2 text-sm z-50">
           <div className="px-2 py-1 text-xs uppercase tracking-wide text-slate-400">Account</div>
           <Link href="/admin/settings" role="menuitem" className="block px-2 py-1 rounded hover:bg-white/5">Settings</Link>
-          <button onClick={() => signOut()} role="menuitem" className="w-full text-left block px-2 py-1 rounded hover:bg-white/5">Sign out</button>
+          <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} role="menuitem" className="w-full text-left block px-2 py-1 rounded hover:bg-white/5 disabled:opacity-60">
+            {signingOut ? "Signing out…" : "Sign out"}
+          </button>
         </div>
       )}
     </div>
