@@ -215,8 +215,9 @@ function normalizedPersonName(value: string | null | undefined) {
 
 /**
  * POS Paybill shows the customer first name as the account prompt. It is a
- * reference/prompt match only when that prompt, the payer name, amount and
- * selected M-Pesa Paybill method identify exactly one freshly-created receipt.
+ * reference/prompt match only when that prompt, amount and selected M-Pesa
+ * Paybill method identify exactly one freshly-created receipt. The payer name
+ * may differ from the customer or be unavailable on a valid C2B callback.
  */
 async function findRecentPaybillPromptTarget(input: {
   amount: number;
@@ -225,8 +226,7 @@ async function findRecentPaybillPromptTarget(input: {
   payerName: string | null;
 }): Promise<PaymentTarget | null> {
   const prompt = normalizedPersonName(input.accountReference);
-  const payer = normalizedPersonName(input.payerName);
-  if (!prompt || !payer || prompt !== payer || input.amount <= 0) return null;
+  if (!prompt || input.amount <= 0) return null;
   const paidAt = input.transactionAt || new Date();
   const createdAfter = new Date(paidAt.getTime() - 20 * 60 * 1000);
   const candidates = await prisma.order.findMany({
