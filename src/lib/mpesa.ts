@@ -246,7 +246,7 @@ async function findRecentPaybillPromptTarget(input: {
     // creation. For that one receipt state, the expected Paybill amount is
     // its total; otherwise it is the real outstanding balance.
     const expectedAmount = paid >= total && total > 0 ? total : Math.max(0, total - paid);
-    return selectedPaybill && firstName === prompt && Math.abs(expectedAmount - input.amount) < 0.001;
+    return selectedPaybill && firstName === prompt && Math.abs(expectedAmount - input.amount) <= 1;
   });
   if (matches.length !== 1) return null;
   const order = matches[0];
@@ -268,7 +268,7 @@ async function findRecentUniquePaybillAmountTarget(input: { amount: number; tran
     const total = toNumber(order.totalAmount);
     const paid = toNumber(order.paidAmount);
     const expectedAmount = paid >= total && total > 0 ? total : Math.max(0, total - paid);
-    return selectedPaybill && Math.abs(expectedAmount - input.amount) < 0.001;
+    return selectedPaybill && Math.abs(expectedAmount - input.amount) <= 1;
   });
   if (matches.length !== 1) return null;
   const order = matches[0];

@@ -512,7 +512,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true, transactionId: true, resultDescription: true, orderId: true } },
+                  mpesaPayments: { select: { id: true, channel: true, status: true, transactionId: true, checkoutRequestId: true, amount: true, requestedAmount: true, transactionAt: true, resultDescription: true, orderId: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -543,7 +543,7 @@ export async function GET(req: NextRequest) {
                     },
                   },
                   attendant: { select: { id: true, name: true } },
-                  mpesaPayments: { select: { channel: true, status: true, transactionId: true, resultDescription: true, orderId: true } },
+                  mpesaPayments: { select: { id: true, channel: true, status: true, transactionId: true, checkoutRequestId: true, amount: true, requestedAmount: true, transactionAt: true, resultDescription: true, orderId: true } },
                 },
               },
               issuedBy: { select: { id: true, name: true } },
@@ -568,7 +568,7 @@ export async function GET(req: NextRequest) {
               include: {
                 items: { include: { orderCosts: { orderBy: { createdAt: "desc" }, take: 1, select: { unitCost: true, createdAt: true } }, product: { select: { lastBuyingPrice: true } } } },
                 attendant: { select: { id: true, name: true } },
-                mpesaPayments: { select: { channel: true, status: true, transactionId: true, resultDescription: true, orderId: true } },
+                mpesaPayments: { select: { id: true, channel: true, status: true, transactionId: true, checkoutRequestId: true, amount: true, requestedAmount: true, transactionAt: true, resultDescription: true, orderId: true } },
               },
             },
             issuedBy: { select: { id: true, name: true } },
@@ -778,7 +778,11 @@ export async function GET(req: NextRequest) {
     const paybillSettlementVerified =
       isMpesaPaybillPaymentMethod(paymentCollectionMethod) &&
       Array.isArray((r.order as any)?.mpesaPayments) &&
-      hasVerifiedPaybillSettlement((r.order as any).mpesaPayments, { orderId: r.order?.id });
+      hasVerifiedPaybillSettlement((r.order as any).mpesaPayments, {
+        orderId: r.order?.id,
+        expectedAmount: total,
+        receiptCreatedAt: r.createdAt,
+      });
     const paymentVerified = mpesaExpressVerified || paybillSettlementVerified;
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&

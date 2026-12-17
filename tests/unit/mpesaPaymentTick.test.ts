@@ -41,4 +41,31 @@ describe("shared M-Pesa payment tick eligibility", () => {
       resultDescription: "C2B payment received; matched by unique exact amount and time.",
     }], { orderId: "pos-68124" })).toBe(true);
   });
+
+  it("accepts a code-less linked STK confirmation only with its unique checkout, KSh 1 tolerance and 20-minute window", () => {
+    expect(hasVerifiedPaybillSettlement([{
+      channel: "STK",
+      status: "SUCCESS",
+      transactionId: null,
+      checkoutRequestId: "ws_CO_unique_checkout",
+      amount: 19_999,
+      transactionAt: "2026-12-17T08:10:00.000Z",
+      resultDescription: "C2B payment received; matched by PayBill account prompt.",
+      orderId: "pos-68124",
+    }], {
+      orderId: "pos-68124",
+      expectedAmount: 20_000,
+      receiptCreatedAt: "2026-12-17T08:00:00.000Z",
+    })).toBe(true);
+  });
+
+  it("uses the immutable linked ledger-row ID when an older confirmation has no checkout ID", () => {
+    expect(hasVerifiedPaybillSettlement([{
+      channel: "STK", status: "SUCCESS", transactionId: null, id: "ledger-row-adan",
+      amount: 22_000, transactionAt: "2026-12-16T09:13:00.000Z",
+      resultDescription: "C2B payment received", orderId: "adan-order",
+    }], {
+      orderId: "adan-order", expectedAmount: 22_000, receiptCreatedAt: "2026-12-16T09:20:00.000Z",
+    })).toBe(true);
+  });
 });
