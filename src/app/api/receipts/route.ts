@@ -790,7 +790,11 @@ export async function GET(req: NextRequest) {
         expectedAmount: total,
         receiptCreatedAt: receiptMatchTime,
       });
-    const paymentVerified = mpesaExpressVerified || paybillSettlementVerified;
+    const exactAutomaticMpesaMethod = ["MPESA_EXPRESS", "M_PESA_EXPRESS", "MPESA_PAYBILL", "M_PESA_PAYBILL"].includes(paymentCollectionMethod || "");
+    const adminPaymentVerified = !exactAutomaticMpesaMethod && Boolean(
+      rawData.adminPaymentVerification && typeof rawData.adminPaymentVerification === "object",
+    );
+    const paymentVerified = mpesaExpressVerified || paybillSettlementVerified || adminPaymentVerified;
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
       ["MPESA_EXPRESS", "MPESA_PAYBILL", "EQUITY_PAYBILL", "MPESA_TO_PHONE", "SPEEDAF_PAYBILL", "PESAPAL_PDQ", "DTB_PAYBILL", "ABSA_PAYBILL"].includes(paymentCollectionMethod || "");

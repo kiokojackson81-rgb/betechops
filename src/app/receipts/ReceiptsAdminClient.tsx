@@ -670,6 +670,8 @@ export default function ReceiptsAdminClient({
   const [podOutcome, setPodOutcome] = useState<PodOutcomeDraft | null>(null);
   const [podDispatch, setPodDispatch] = useState<PodDispatchDraft | null>(null);
   const [mpesaReconciliation, setMpesaReconciliation] = useState<MpesaReconciliationState | null>(null);
+  const [adminPaymentVerification, setAdminPaymentVerification] = useState<ReceiptRow | null>(null);
+  const [adminPaymentVerificationSaving, setAdminPaymentVerificationSaving] = useState(false);
   const [projectActionId, setProjectActionId] = useState<string | null>(null);
   const [projectEditor, setProjectEditor] = useState<{
     stage: ReceiptProjectStage;
@@ -2534,6 +2536,25 @@ export default function ReceiptsAdminClient({
       showToast(cause instanceof Error ? cause.message : "Unable to assign payment.", "error");
     }
   };
+  const confirmAdminPaymentVerification = async () => {
+    if (!adminPaymentVerification) return;
+    setAdminPaymentVerificationSaving(true);
+    try {
+      const response = await fetch(`/api/receipts/${encodeURIComponent(adminPaymentVerification.id)}/payment-verification`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Unable to verify this payment.");
+      showToast("Payment verified. The receipt now shows a green tick.", "success");
+      setAdminPaymentVerification(null);
+      await loadRows(page, { silent: true });
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "Unable to verify this payment.", "error");
+    } finally {
+      setAdminPaymentVerificationSaving(false);
+    }
+  };
   return (
     <main className="w-full space-y-8">
       <section className="rounded-[32px] border border-white/10 bg-gradient-to-br from-slate-900/90 to-slate-950/70 p-6 shadow-[0_30px_70px_rgba(2,6,23,0.85)]">
@@ -2996,6 +3017,10 @@ export default function ReceiptsAdminClient({
                   phone: row.customerPhone,
                   displayName: row.customerName,
                 });
+                const collectionMethod = String(row.paymentCollectionMethod || "").trim().toUpperCase();
+                const isMpesaPaybill = ["MPESA_PAYBILL", "M_PESA_PAYBILL"].includes(collectionMethod);
+                const isMpesaExpress = ["MPESA_EXPRESS", "M_PESA_EXPRESS"].includes(collectionMethod);
+                const canAdminVerifyPayment = Boolean(collectionMethod || row.paymentMethod) && !row.paymentVerified && !isMpesaPaybill && !isMpesaExpress;
                 return (
                   <Fragment key={row.id}>
                     <tr
@@ -3079,7 +3104,7 @@ export default function ReceiptsAdminClient({
                         {formatCurrency(row.total)}
                       </td>
                       <td className="px-2 py-2">
-                        {row.paymentCollectionMethod === "MPESA_PAYBILL" && !row.paymentVerified && row.source === "pos" ? (
+                        {isMpesaPaybill && !row.paymentVerified && row.source === "pos" ? (
                           <button
                             type="button"
                             onClick={(event) => {
@@ -3088,6 +3113,18 @@ export default function ReceiptsAdminClient({
                             }}
                             className={`${paymentBadgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)} transition hover:border-cyan-200 hover:bg-cyan-400/10`}
                             title="Assign an unclaimed same-day M-Pesa payment"
+                          >
+                            {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
+                          </button>
+                        ) : canAdminVerifyPayment ? (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setAdminPaymentVerification(row);
+                            }}
+                            className={`${paymentBadgeBaseClass} ${getPaymentBadgeClass(row.paymentMethod)} transition hover:border-cyan-200 hover:bg-cyan-400/10`}
+                            title="Confirm that you have verified this payment"
                           >
                             {formatBadgeLabel(paymentCollectionLabel(row.paymentCollectionMethod, row.paymentMethod))}
                           </button>
@@ -3216,6 +3253,22 @@ export default function ReceiptsAdminClient({
           )}
         </div>
       </section>
+      {adminPaymentVerification ? (
+        <div className="fixed inset-0 z-[91] flex items-center justify-center bg-slate-950/80 p-4">
+          <div className="w-full max-w-md rounded-3xl border border-emerald-400/30 bg-slate-950 p-6 shadow-2xl">
+            <p className="text-xs uppercase tracking-[0.25em] text-emerald-200">Payment verification</p>
+            <h3 className="mt-2 text-xl font-semibold text-white">Confirm payment checked</h3>
+            <p className="mt-3 text-sm leading-6 text-slate-300">
+              Have you verified the {paymentCollectionLabel(adminPaymentVerification.paymentCollectionMethod, adminPaymentVerification.paymentMethod)} payment for {adminPaymentVerification.orderRef || "this receipt"} ({formatCurrency(adminPaymentVerification.total)})?
+            </p>
+            <p className="mt-3 text-xs leading-5 text-amber-100">This adds an admin verification tick and audit record. It does not create or alter an M-Pesa transaction.</p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setAdminPaymentVerification(null)} disabled={adminPaymentVerificationSaving} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Cancel</button>
+              <button type="button" onClick={() => void confirmAdminPaymentVerification()} disabled={adminPaymentVerificationSaving} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">{adminPaymentVerificationSaving ? "Verifying…" : "Yes, payment verified"}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {mpesaReconciliation ? (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/80 p-4">
           <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-cyan-400/30 bg-slate-950 p-5 shadow-2xl">
