@@ -2507,14 +2507,18 @@ export default function ReceiptsAdminClient({
   };
   const openMpesaReconciliation = async (receipt: ReceiptRow) => {
     setMpesaReconciliation({ receipt, candidates: [], day: "", minimumAmount: 0, maximumAmount: 0, selectedId: null, loading: true, saving: false });
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
-      const response = await fetch(`/api/receipts/${encodeURIComponent(receipt.id)}/mpesa-reconciliation-candidates`, { cache: "no-store", credentials: "same-origin" });
+      const response = await fetch(`/api/receipts/${encodeURIComponent(receipt.id)}/mpesa-reconciliation-candidates`, { cache: "no-store", credentials: "same-origin", signal: controller.signal });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "Unable to load same-day M-Pesa payments.");
       setMpesaReconciliation({ receipt, candidates: payload.candidates || [], day: String(payload.day || ""), minimumAmount: Number(payload.minimumAmount || 0), maximumAmount: Number(payload.maximumAmount || 0), selectedId: null, loading: false, saving: false });
     } catch (cause) {
       setMpesaReconciliation(null);
-      showToast(cause instanceof Error ? cause.message : "Unable to load same-day M-Pesa payments.", "error");
+      showToast(cause instanceof DOMException && cause.name === "AbortError" ? "Payment search took too long. Please try again." : cause instanceof Error ? cause.message : "Unable to load same-day M-Pesa payments.", "error");
+    } finally {
+      window.clearTimeout(timeout);
     }
   };
   const saveMpesaReconciliation = async () => {
@@ -3283,7 +3287,9 @@ export default function ReceiptsAdminClient({
               <button type="button" onClick={() => !mpesaReconciliation.saving && setMpesaReconciliation(null)} className="text-sm text-slate-300 hover:text-white" disabled={mpesaReconciliation.saving}>Close</button>
             </div>
             <p className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-sm text-amber-100">
-              Choose one unclaimed C2B payment from this receipt’s Nairobi calendar day between {formatCurrency(mpesaReconciliation.minimumAmount)} and {formatCurrency(mpesaReconciliation.maximumAmount)}. Saving claims its Safaricom code permanently, so it cannot be assigned to another receipt.
+              {mpesaReconciliation.loading
+                ? "Searching unclaimed same-day C2B payments in the receipt’s allowed amount range…"
+                : `Choose one unclaimed C2B payment from this receipt’s Nairobi calendar day between ${formatCurrency(mpesaReconciliation.minimumAmount)} and ${formatCurrency(mpesaReconciliation.maximumAmount)}. Saving claims its Safaricom code permanently, so it cannot be assigned to another receipt.`}
             </p>
             <div className="mt-4 space-y-2">
               {mpesaReconciliation.loading ? <p className="py-8 text-center text-slate-400">Loading same-day payments…</p> : null}

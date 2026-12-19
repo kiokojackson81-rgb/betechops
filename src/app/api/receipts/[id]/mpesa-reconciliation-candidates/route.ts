@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { formatInTimeZone, zonedTimeToUtc } from "date-fns-tz";
 import { requireRole } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { payerNameFromMpesaPayload, reconcileUnmatchedMpesaPayment } from "@/lib/mpesa";
+import { reconcileUnmatchedMpesaPayment } from "@/lib/mpesa";
 
 export const dynamic = "force-dynamic";
 const RECEIPT_PAYMENT_TOLERANCE = 2_000;
@@ -32,10 +32,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       amount: { gte: minimumAmount, lte: maximumAmount },
       OR: [{ transactionAt: { gte: start, lt: end } }, { transactionAt: null, createdAt: { gte: start, lt: end } }],
     },
-    select: { id: true, transactionId: true, receiptNumber: true, amount: true, requestedAmount: true, callbackPayload: true, accountReference: true, transactionAt: true, createdAt: true },
+    // Full callback payloads can be large. The code and account reference are
+    // sufficient for an administrator to identify a payment in this picker.
+    select: { id: true, transactionId: true, receiptNumber: true, amount: true, requestedAmount: true, accountReference: true, transactionAt: true, createdAt: true },
     orderBy: [{ transactionAt: "desc" }, { createdAt: "desc" }],
+    take: 100,
   });
-  return NextResponse.json({ day, receiptAmount, minimumAmount, maximumAmount, candidates: payments.map((payment) => ({ id: payment.id, code: payment.transactionId || payment.receiptNumber || "No Safaricom code", amount: Number(payment.amount ?? payment.requestedAmount ?? 0), payerName: payerNameFromMpesaPayload(payment.callbackPayload), accountReference: payment.accountReference || null, paidAt: (payment.transactionAt || payment.createdAt).toISOString() })) }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ day, receiptAmount, minimumAmount, maximumAmount, candidates: payments.map((payment) => ({ id: payment.id, code: payment.transactionId || payment.receiptNumber || "No Safaricom code", amount: Number(payment.amount ?? payment.requestedAmount ?? 0), payerName: null, accountReference: payment.accountReference || null, paidAt: (payment.transactionAt || payment.createdAt).toISOString() })) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
