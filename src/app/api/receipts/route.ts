@@ -794,7 +794,17 @@ export async function GET(req: NextRequest) {
     const adminPaymentVerified = !exactAutomaticMpesaMethod && Boolean(
       rawData.adminPaymentVerification && typeof rawData.adminPaymentVerification === "object",
     );
-    const paymentVerified = mpesaExpressVerified || paybillSettlementVerified || adminPaymentVerified;
+    // A project becomes payment-verified only once its workflow is formally
+    // completed and the recorded paid amount covers the full project value.
+    // This is intentionally separate from a Daraja payment tick: finance can
+    // still correct, reconcile, refund, or remove the underlying payment in
+    // M-Pesa Payments without treating an incomplete project as verified.
+    const completedPaidProject = Boolean(
+      projectFlowData?.isProject &&
+      projectFlowData.stage === "COMPLETED_POSTED" &&
+      fullyPaid,
+    );
+    const paymentVerified = mpesaExpressVerified || paybillSettlementVerified || adminPaymentVerified || completedPaidProject;
     const completedCounterSale =
       effectivePaymentStatus === "PAID" &&
       ["MPESA_EXPRESS", "MPESA_PAYBILL", "EQUITY_PAYBILL", "MPESA_TO_PHONE", "SPEEDAF_PAYBILL", "PESAPAL_PDQ", "DTB_PAYBILL", "ABSA_PAYBILL"].includes(paymentCollectionMethod || "");
