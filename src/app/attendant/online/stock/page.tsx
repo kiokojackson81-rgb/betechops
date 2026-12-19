@@ -20,7 +20,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const isPrivileged = user.role === "ADMIN" || user.role === "SUPERVISOR";
   const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId, shopId: branch.id } }, select: { id: true } }));
   if (!assigned) redirect("/attendant/online");
-  const [inventory, requests, allocated, unexplainedLosses, movements, deductionRequests, receiptStockReviews, cancelledReceipts] = await Promise.all([
+  const [inventory, requests, allocated, unexplainedLosses, movements, deductionRequests, receiptStockReviews, cancelledReceipts, nairobiAllocatedReceipts] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: { product: { name: "asc" } } }),
     prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } }, select: { reference: true }, distinct: ["reference"] }),
@@ -51,6 +51,21 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
           orderBy: { order: { updatedAt: "desc" } },
           take: 50,
         }),
+    isPrivileged
+      ? Promise.resolve([])
+      : prisma.receipt.findMany({
+          where: {
+            order: { shopId: branch.id, status: { not: "CANCELED" } },
+            OR: [{ issuedById: userId }, { order: { attendantId: userId } }],
+          },
+          select: {
+            receiptNumber: true,
+            data: true,
+            order: { select: { orderNumber: true, customerName: true } },
+          },
+          orderBy: { order: { updatedAt: "desc" } },
+          take: 50,
+        }),
   ]);
   const cancellationNoticeCutoff = Date.now() - 12 * 60 * 60 * 1000;
   const cancellationNotices = cancelledReceipts.flatMap((receipt) => {
@@ -69,18 +84,32 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
       cancelledAt: cancelledAt!,
     }];
   });
+  const nairobiAllocationNotices = nairobiAllocatedReceipts.flatMap((receipt) => {
+    const data = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
+      ? receipt.data as Record<string, unknown>
+      : {};
+    const resolution = data.branchStockResolution && typeof data.branchStockResolution === "object" && !Array.isArray(data.branchStockResolution)
+      ? data.branchStockResolution as Record<string, unknown>
+      : {};
+    if (resolution.source !== "NAIROBI") return [];
+    const allocatedAt = typeof resolution.allocatedAt === "string" ? resolution.allocatedAt : null;
+    const expiresAt = typeof resolution.noticeExpiresAt === "string" ? resolution.noticeExpiresAt : null;
+    const expiryMs = expiresAt ? Date.parse(expiresAt) : allocatedAt ? Date.parse(allocatedAt) + 12 * 60 * 60 * 1000 : Number.NaN;
+    if (!allocatedAt || !Number.isFinite(expiryMs) || expiryMs <= Date.now()) return [];
+    return [{ reference: receipt.receiptNumber ?? receipt.order.orderNumber, customerName: receipt.order.customerName, allocatedAt, expiresAt: new Date(expiryMs).toISOString() }];
+  });
   const allocatedIds = allocated.map(row => row.reference?.replace("KIT-RECEIPT:", "").split(":")[0]).filter((value): value is string => Boolean(value));
   const correctedReceiptIds = new Set(allocated.map((row) => row.reference?.includes(":CORRECTION:") ? row.reference.replace("KIT-RECEIPT:", "").split(":CORRECTION:")[0] : null).filter((value): value is string => Boolean(value)));
   const pendingReceiptStockReviews = receiptStockReviews.filter((review) => !correctedReceiptIds.has(review.receiptId));
   const returnedReceiptIds = pendingReceiptStockReviews.map((review) => review.receiptId);
-  const receipts = await prisma.receipt.findMany({
+  const receiptCandidates = await prisma.receipt.findMany({
     where: {
       order: { shopId: branch.id, status: { not: "CANCELED" } },
       ...(isPrivileged ? {} : { OR: [{ issuedById: userId }, { order: { attendantId: userId } }] }),
       id: { notIn: allocatedIds.filter((receiptId) => !returnedReceiptIds.includes(receiptId)) },
     },
     select: {
-      id: true, receiptNumber: true, generatedAt: true,
+      id: true, receiptNumber: true, generatedAt: true, data: true,
       order: {
         select: {
           orderNumber: true, customerName: true,
@@ -89,7 +118,16 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
       },
     }, orderBy: { generatedAt: "desc" }, take: 100,
   });
+  const receipts = receiptCandidates.filter((receipt) => {
+    const data = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
+      ? receipt.data as Record<string, unknown>
+      : {};
+    const resolution = data.branchStockResolution && typeof data.branchStockResolution === "object" && !Array.isArray(data.branchStockResolution)
+      ? data.branchStockResolution as Record<string, unknown>
+      : {};
+    return resolution.source !== "NAIROBI";
+  });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
   const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED" || row.status === "REJECTED").map(row => row.productId) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });
-  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
+  return <StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} nairobiAllocationNotices={nairobiAllocationNotices} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />;
 }

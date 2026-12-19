@@ -5,7 +5,7 @@ import { recordBranchStockMovement, syncBranchSaleStock } from "@/lib/branchInve
 import { prisma } from "@/lib/prisma";
 
 const bodySchema = z.object({
-  action: z.enum(["ACCEPT", "REJECT", "ADJUST", "REOPEN"]),
+  action: z.enum(["ACCEPT", "REJECT", "ADJUST", "REOPEN", "ALLOCATED_FROM_NAIROBI"]),
   productIds: z.array(z.string().min(1)).min(1).optional(),
   items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(0) })).optional(),
   note: z.string().trim().max(1000).optional(),
@@ -25,7 +25,7 @@ export async function PATCH(
 
   const receipt = await prisma.receipt.findFirst({
     where: { id: receiptId, order: { shopId } },
-    select: { id: true, issuedById: true, order: { select: { attendantId: true } } },
+    select: { id: true, issuedById: true, data: true, order: { select: { attendantId: true } } },
   });
   if (!receipt) return NextResponse.json({ error: "Receipt not found in this branch" }, { status: 404 });
 
@@ -35,6 +35,42 @@ export async function PATCH(
         where: { shopId_receiptId: { shopId, receiptId } },
         include: { items: { select: { productId: true } } },
       });
+      if (data.data.action === "ALLOCATED_FROM_NAIROBI") {
+        if (existing) throw new Error("This receipt already has a branch stock review.");
+        const branchDeduction = await tx.branchStockMovement.findFirst({
+          where: { shopId, reference: { startsWith: `KIT-RECEIPT:${receiptId}` }, quantityDelta: { lt: 0 } },
+          select: { id: true },
+        });
+        if (branchDeduction) throw new Error("This receipt already deducted Mombasa stock and cannot be marked as allocated from Nairobi.");
+        const receiptData = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
+          ? receipt.data as Record<string, unknown>
+          : {};
+        const allocatedAt = new Date().toISOString();
+        await tx.receipt.update({
+          where: { id: receiptId },
+          data: {
+            data: {
+              ...receiptData,
+              branchStockResolution: {
+                source: "NAIROBI",
+                allocatedAt,
+                allocatedById: actorId,
+                noticeExpiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+              },
+            },
+          },
+        });
+        return tx.branchReceiptStockReview.create({
+          data: {
+            shopId,
+            receiptId,
+            attendantId: receipt.order.attendantId ?? receipt.issuedById ?? null,
+            status: "ACCEPTED",
+            note: "Allocated from Nairobi. No Mombasa branch stock was deducted.",
+            reviewedById: actorId,
+          },
+        });
+      }
       if (data.data.action === "REOPEN") {
         if (!existing || existing.status !== "ACCEPTED") throw new Error("Only an accepted deduction can be reopened.");
         const acceptedMovements = await tx.branchStockMovement.findMany({

@@ -44,6 +44,7 @@ type Props = {
   deductionRequests: Array<{ id: string; productId: string; quantity: number; reason: string; status: string }>;
   receiptStockReviews: Array<{ id: string; receiptId: string; note: string | null; reviewedAt: Date; items: Array<{ productId: string; quantity: number }> }>;
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
+  nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
   canManage: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -58,6 +59,7 @@ export default function StockManagementClient({
   deductionRequests,
   receiptStockReviews,
   cancellationNotices,
+  nairobiAllocationNotices,
   canManage,
   unexplainedLosses,
   movements,
@@ -109,6 +111,7 @@ export default function StockManagementClient({
   );
   const [weeklyNote, setWeeklyNote] = useState("");
   const [visibleCancellationNotices, setVisibleCancellationNotices] = useState(cancellationNotices);
+  const [visibleNairobiAllocationNotices, setVisibleNairobiAllocationNotices] = useState(nairobiAllocationNotices);
 
   // A staff member can leave this screen open. Remove the notice at its exact
   // twelve-hour expiry instead of waiting for a manual page refresh.
@@ -128,6 +131,14 @@ export default function StockManagementClient({
     refresh();
     return () => { if (timer) window.clearTimeout(timer); };
   }, [cancellationNotices]);
+  useEffect(() => {
+    const refresh = () => setVisibleNairobiAllocationNotices(
+      nairobiAllocationNotices.filter((notice) => Date.parse(notice.expiresAt) > Date.now()),
+    );
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => window.clearInterval(timer);
+  }, [nairobiAllocationNotices]);
   const selectSection = (section: StockSection) => {
     setActiveSection(section);
     const url = new URL(window.location.href);
@@ -385,6 +396,19 @@ export default function StockManagementClient({
           <div className="mt-3 space-y-2">
             {visibleCancellationNotices.map((notice) => (
               <div key={`${notice.reference}-${notice.cancelledAt}`} className="rounded-xl border border-rose-300/20 bg-slate-950/50 px-3 py-2 text-sm text-slate-100">
+                <span className="font-semibold">{notice.reference}</span> · {notice.customerName}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {visibleNairobiAllocationNotices.length ? (
+        <section className="rounded-3xl border border-sky-400/40 bg-sky-500/10 p-5" role="status">
+          <h2 className="text-lg font-semibold text-sky-100">Allocated from Nairobi</h2>
+          <p className="mt-1 text-sm text-sky-100/90">Admin allocated these receipts from Nairobi. Nothing was deducted from {branch.name} stock. This notice expires after 12 hours. If you have an issue, contact an administrator.</p>
+          <div className="mt-3 space-y-2">
+            {visibleNairobiAllocationNotices.map((notice) => (
+              <div key={`${notice.reference}-${notice.allocatedAt}`} className="rounded-xl border border-sky-300/20 bg-slate-950/50 px-3 py-2 text-sm text-slate-100">
                 <span className="font-semibold">{notice.reference}</span> · {notice.customerName}
               </div>
             ))}

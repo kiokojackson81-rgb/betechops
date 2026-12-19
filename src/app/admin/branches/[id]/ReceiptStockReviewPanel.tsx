@@ -84,6 +84,27 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
     }
   }
 
+  async function allocateFromNairobi(check: Check) {
+    if (!window.confirm(`Confirm ${check.number} was allocated from Nairobi. No Mombasa stock will be deducted, the receipt will leave this action list, and the attendant will be notified for 12 hours.`)) return;
+    setBusyId(check.id);
+    setMessage(null);
+    try {
+      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/receipt-stock-reviews/${encodeURIComponent(check.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ action: "ALLOCATED_FROM_NAIROBI" }),
+      });
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      if (!response.ok) throw new Error(payload?.error || "Could not record Nairobi allocation.");
+      window.location.reload();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not record Nairobi allocation.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function deleteTestReceipt(check: Check) {
     if (!window.confirm(`Permanently delete test receipt ${check.number} and its linked test sale? This cannot be undone.`)) return;
     setBusyId(check.id);
@@ -185,6 +206,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setOpenId(isOpen ? null : check.id)} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-sm font-semibold text-cyan-200">{isOpen ? "Close preview" : "Preview"}</button>
             {check.status === "WAITING" ? <a href={`/attendant/online/stock?shopId=${encodeURIComponent(branchId)}&section=deduct`} className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-semibold text-slate-950">Allocate / deduct stock</a> : null}
+            {check.status === "WAITING" ? <button type="button" disabled={busyId === check.id} onClick={() => void allocateFromNairobi(check)} className="rounded-lg border border-sky-300/50 px-3 py-1.5 text-sm font-semibold text-sky-200 hover:bg-sky-300/10 disabled:opacity-50">Allocated from Nairobi</button> : null}
             {view === "HISTORY" && check.review?.status === "ACCEPTED" ? <button type="button" disabled={busyId === check.id} onClick={() => void reopenAcceptedDeduction(check)} className="rounded-lg border border-amber-300/50 px-3 py-1.5 text-sm font-semibold text-amber-100 disabled:opacity-50">Reopen & restore stock</button> : null}
             {testReceiptIds.has(check.id) ? <button type="button" disabled={busyId === check.id} onClick={() => void deleteTestReceipt(check)} className="rounded-lg border border-rose-400/50 px-3 py-1.5 text-sm font-semibold text-rose-200 disabled:opacity-50">Delete test receipt</button> : null}
           </div>

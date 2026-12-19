@@ -217,10 +217,34 @@ export async function getUnpricedDailySalesForRange({
             id: true,
             receiptNumber: true,
             data: true,
-            order: { select: { orderNumber: true } },
+            order: { select: { id: true, orderNumber: true } },
           },
         })
       : [];
+
+  // A support receipt can retain a formatted receipt number while its POS
+  // order has the original order number.  Resolve those exact linked orders
+  // as well, so stocked products use their recorded catalogue cost instead
+  // of being sent to manual buying-price entry.
+  const linkedReceiptOrderItems = linkedReceipts.length
+    ? await prisma.order.findMany({
+        where: { id: { in: linkedReceipts.map((receipt) => receipt.order?.id).filter((id): id is string => Boolean(id)) } },
+        select: {
+          orderNumber: true,
+          receipt: { select: { totals: true, data: true } },
+          items: {
+            select: {
+              productId: true,
+              quantity: true,
+              sellingPrice: true,
+              product: { select: { name: true, lastBuyingPrice: true, variableCost: true } },
+              orderCosts: { orderBy: { createdAt: "desc" }, select: { id: true, unitCost: true }, take: 1 },
+              profitSnapshots: { select: { id: true }, take: 1 },
+            },
+          },
+        },
+      })
+    : [];
 
   const orderItemsByReceiptNumber = new Map<string, LinkedReceiptContext>();
   const payloadItemsByReceiptNumber = new Map<string, LinkedReceiptPayloadItem[]>();
@@ -295,7 +319,7 @@ export async function getUnpricedDailySalesForRange({
     registerPayloadItems(receipt.order?.orderNumber, payloadItems);
   }
 
-  for (const order of receiptOrderItems) {
+  for (const order of [...receiptOrderItems, ...linkedReceiptOrderItems]) {
     const linkedItems = order.items
       .map((item) => {
         const recordedCost = Number(item.orderCosts?.[0]?.unitCost ?? 0);
