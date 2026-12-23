@@ -47,6 +47,52 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const body = await request.json().catch(() => ({})) as Record<string, unknown>;
   const paymentId = String(body.paymentId || "").trim();
+  const manualTransactionCode = String(body.manualTransactionCode || "").trim().toUpperCase();
+  const actorId = String((guard.session?.user as { id?: string } | undefined)?.id || "").trim();
+  if (manualTransactionCode) {
+    if (!/^[A-Z0-9]{8,20}$/.test(manualTransactionCode)) {
+      return NextResponse.json({ error: "Enter the Safaricom transaction code using 8–20 letters or numbers." }, { status: 400 });
+    }
+    const receipt = await prisma.receipt.findUnique({
+      where: { id },
+      select: { id: true, generatedAt: true, createdAt: true, order: { select: { id: true, orderNumber: true, totalAmount: true } } },
+    });
+    if (!receipt?.order) return NextResponse.json({ error: "Receipt order was not found." }, { status: 404 });
+    try {
+      await prisma.$transaction(async (tx) => {
+        const existing = await tx.mpesaPayment.findUnique({ where: { transactionId: manualTransactionCode }, select: { id: true } });
+        if (existing) throw new Error("This Safaricom code has already been claimed by another payment.");
+        const payment = await tx.mpesaPayment.create({
+          data: {
+            channel: "C2B",
+            status: "SUCCESS",
+            purpose: "ORDER_PAYMENT",
+            orderId: receipt.order!.id,
+            accountReference: receipt.order!.orderNumber,
+            amount: Number(receipt.order!.totalAmount || 0),
+            transactionId: manualTransactionCode,
+            transactionAt: receipt.generatedAt || receipt.createdAt,
+            resultDescription: "Manually reconciled by finance operations. Admin entered a Safaricom code that was missing from the import ledger.",
+            callbackPayload: { source: "ADMIN_MANUAL_SAFARICOM_CODE", receiptId: receipt.id },
+          },
+        });
+        if (actorId) {
+          await tx.actionLog.create({
+            data: {
+              actorId,
+              entity: "MpesaPayment",
+              entityId: payment.id,
+              action: "MANUAL_PAYBILL_CODE",
+              after: { transactionId: manualTransactionCode, receiptId: receipt.id, orderId: receipt.order!.id },
+            },
+          });
+        }
+      });
+      return NextResponse.json({ ok: true, manualCode: manualTransactionCode }, { headers: { "Cache-Control": "no-store" } });
+    } catch (cause) {
+      return NextResponse.json({ error: cause instanceof Error ? cause.message : "Unable to save the Safaricom code." }, { status: 400 });
+    }
+  }
   if (!paymentId) return NextResponse.json({ error: "Select a payment before saving." }, { status: 400 });
   const [receipt, payment] = await Promise.all([
     prisma.receipt.findUnique({ where: { id }, select: { generatedAt: true, createdAt: true, order: { select: { id: true, totalAmount: true } } } }),
@@ -63,7 +109,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: `Choose a payment within KSh ${RECEIPT_PAYMENT_TOLERANCE.toLocaleString("en-KE")} of this receipt's total.` }, { status: 400 });
   }
   try {
-    const actorId = String((guard.session?.user as { id?: string } | undefined)?.id || "").trim();
     const result = await reconcileUnmatchedMpesaPayment({ paymentId, target: { kind: "ORDER", id: receipt.order.id }, actorId });
     return NextResponse.json({ ok: true, result }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {

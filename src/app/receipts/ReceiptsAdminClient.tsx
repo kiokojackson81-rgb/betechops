@@ -66,7 +66,7 @@ type ReceiptRow = {
 };
 
 type MpesaReconciliationCandidate = { id: string; code: string; amount: number; payerName: string | null; accountReference: string | null; paidAt: string };
-type MpesaReconciliationState = { receipt: ReceiptRow; candidates: MpesaReconciliationCandidate[]; day: string; minimumAmount: number; maximumAmount: number; selectedId: string | null; loading: boolean; saving: boolean };
+type MpesaReconciliationState = { receipt: ReceiptRow; candidates: MpesaReconciliationCandidate[]; day: string; minimumAmount: number; maximumAmount: number; selectedId: string | null; manualCode: string; loading: boolean; saving: boolean };
 
 type ReceiptSummary = {
   totalCount: number;
@@ -2506,14 +2506,14 @@ export default function ReceiptsAdminClient({
     applyFilters({ paymentMethod: next });
   };
   const openMpesaReconciliation = async (receipt: ReceiptRow) => {
-    setMpesaReconciliation({ receipt, candidates: [], day: "", minimumAmount: 0, maximumAmount: 0, selectedId: null, loading: true, saving: false });
+    setMpesaReconciliation({ receipt, candidates: [], day: "", minimumAmount: 0, maximumAmount: 0, selectedId: null, manualCode: "", loading: true, saving: false });
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const response = await fetch(`/api/receipts/${encodeURIComponent(receipt.id)}/mpesa-reconciliation-candidates`, { cache: "no-store", credentials: "same-origin", signal: controller.signal });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "Unable to load same-day M-Pesa payments.");
-      setMpesaReconciliation({ receipt, candidates: payload.candidates || [], day: String(payload.day || ""), minimumAmount: Number(payload.minimumAmount || 0), maximumAmount: Number(payload.maximumAmount || 0), selectedId: null, loading: false, saving: false });
+      setMpesaReconciliation({ receipt, candidates: payload.candidates || [], day: String(payload.day || ""), minimumAmount: Number(payload.minimumAmount || 0), maximumAmount: Number(payload.maximumAmount || 0), selectedId: null, manualCode: "", loading: false, saving: false });
     } catch (cause) {
       setMpesaReconciliation(null);
       showToast(cause instanceof DOMException && cause.name === "AbortError" ? "Payment search took too long. Please try again." : cause instanceof Error ? cause.message : "Unable to load same-day M-Pesa payments.", "error");
@@ -2538,6 +2538,26 @@ export default function ReceiptsAdminClient({
     } catch (cause) {
       setMpesaReconciliation({ ...mpesaReconciliation, saving: false });
       showToast(cause instanceof Error ? cause.message : "Unable to assign payment.", "error");
+    }
+  };
+  const saveManualMpesaCode = async () => {
+    if (!mpesaReconciliation?.manualCode.trim()) return;
+    setMpesaReconciliation({ ...mpesaReconciliation, saving: true });
+    try {
+      const response = await fetch(`/api/receipts/${encodeURIComponent(mpesaReconciliation.receipt.id)}/mpesa-reconciliation-candidates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ manualTransactionCode: mpesaReconciliation.manualCode }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Unable to save the Safaricom code.");
+      showToast("Safaricom code saved and claimed. The receipt is now verified.", "success");
+      setMpesaReconciliation(null);
+      await loadRows(page, { silent: true });
+    } catch (cause) {
+      setMpesaReconciliation({ ...mpesaReconciliation, saving: false });
+      showToast(cause instanceof Error ? cause.message : "Unable to save the Safaricom code.", "error");
     }
   };
   const confirmAdminPaymentVerification = async () => {
@@ -3303,6 +3323,24 @@ export default function ReceiptsAdminClient({
                 </button>;
               })}
             </div>
+            {!mpesaReconciliation.loading ? (
+              <div className="mt-4 rounded-2xl border border-cyan-300/25 bg-cyan-300/5 p-4">
+                <p className="text-sm font-semibold text-cyan-100">M-Pesa code missing from the list?</p>
+                <p className="mt-1 text-xs leading-5 text-slate-300">After checking the payment, enter its Safaricom transaction code. It will be linked to this receipt once only and will show the green tick.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input
+                    value={mpesaReconciliation.manualCode}
+                    onChange={(event) => setMpesaReconciliation({ ...mpesaReconciliation, manualCode: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "") })}
+                    placeholder="e.g. ULH3K7C9HI"
+                    maxLength={20}
+                    disabled={mpesaReconciliation.saving}
+                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-slate-950 px-3 py-2 font-mono text-sm uppercase text-white placeholder:text-slate-500"
+                    aria-label="Safaricom transaction code"
+                  />
+                  <button type="button" onClick={() => void saveManualMpesaCode()} disabled={!mpesaReconciliation.manualCode.trim() || mpesaReconciliation.saving} className="rounded-xl border border-cyan-300/50 px-4 py-2 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/10 disabled:cursor-not-allowed disabled:opacity-50">Save code</button>
+                </div>
+              </div>
+            ) : null}
             <div className="mt-5 flex justify-end gap-3">
               <button type="button" onClick={() => setMpesaReconciliation(null)} disabled={mpesaReconciliation.saving} className="rounded-xl border border-white/15 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">Cancel</button>
               <button type="button" onClick={() => void saveMpesaReconciliation()} disabled={!mpesaReconciliation.selectedId || mpesaReconciliation.loading || mpesaReconciliation.saving} className="rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">{mpesaReconciliation.saving ? "Saving…" : "Save payment assignment"}</button>
