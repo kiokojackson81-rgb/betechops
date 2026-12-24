@@ -12,6 +12,7 @@ import PayrollTableClient from "./PayrollTableClient";
 import type { PayrollRow } from "./types";
 import { buildPayrollOverviewRows } from "@/lib/adminPayroll";
 import { payrollEligibleUserWhere } from "@/lib/payrollEligibility";
+import ChristmasBonus from "./ChristmasBonus";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,7 @@ export default async function AdminPayrollPage({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {isCurrentPeriod ? <ChristmasBonus employees={attendants} /> : null}
             <a
               href={`/api/admin/payroll/payslips?periodKey=${encodeURIComponent(period.key)}`}
               className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-100 border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20"
