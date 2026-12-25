@@ -10,14 +10,13 @@ import ShopProductVisual from "@/app/shop/_components/ShopProductVisual";
 import TrackedWhatsAppLink from "@/app/shop/_components/TrackedWhatsAppLink";
 import { formatCurrency } from "@/app/shop/_components/shopStyles";
 import { getProductAvailabilityBadge } from "@/app/shop/shopAvailability";
+import { productWhatsAppOrderHref } from "@/app/shop/productWhatsApp";
 import {
   getShopLipaPolePoleProductHref,
   getShopProductHref,
   getShopRequestQuoteHref,
   getShopSiteVisitProductHref,
 } from "@/app/shop/storefrontPaths";
-
-const WHATSAPP_PHONE = "254722151083";
 
 type ProductCardProps = {
   product: ShopProduct;
@@ -31,7 +30,7 @@ export default function ProductCard({ product }: ProductCardProps) {
     quote_only: "Request quote",
   } as const;
 
-  const whatsappHref = `https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(product.whatsappMessage)}`;
+  const whatsappHref = productWhatsAppOrderHref(product.name, product.price);
   const availabilityBadge = getProductAvailabilityBadge(product);
   const installationRequired = Boolean(product.catalogueConfiguration
     && product.catalogueConfiguration.installationType !== "NOT_REQUIRED"

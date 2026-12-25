@@ -6,6 +6,7 @@ import AddToCartButton from "@/app/shop/_components/AddToCartButton";
 import TrackedWhatsAppLink from "@/app/shop/_components/TrackedWhatsAppLink";
 import { formatCurrency } from "@/app/shop/_components/shopStyles";
 import { getShopRequestQuoteHref } from "@/app/shop/storefrontPaths";
+import { productWhatsAppOrderHref } from "@/app/shop/productWhatsApp";
 
 type ShopMobileStickyBarProps = {
   productId: string;
@@ -14,9 +15,7 @@ type ShopMobileStickyBarProps = {
 };
 
 export default function ShopMobileStickyBar({ productId, productName, price }: ShopMobileStickyBarProps) {
-  const whatsappHref = `https://wa.me/254722151083?text=${encodeURIComponent(
-    `Hello Betech Solar, I want to order ${productName} at ${formatCurrency(price)}.`,
-  )}`;
+  const whatsappHref = productWhatsAppOrderHref(productName, price);
   const quoteHref = getShopRequestQuoteHref(productName);
 
   return (

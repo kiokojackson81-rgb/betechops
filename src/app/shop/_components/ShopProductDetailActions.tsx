@@ -7,7 +7,7 @@ import BookInstallationButton from "@/app/shop/_components/BookInstallationButto
 import ShopLipaPolePoleStarter from "@/app/shop/_components/ShopLipaPolePoleStarter";
 import ProductSiteVisitStarter from "@/app/shop/_components/ProductSiteVisitStarter";
 import TrackedWhatsAppLink from "@/app/shop/_components/TrackedWhatsAppLink";
-import { formatCurrency } from "@/app/shop/_components/shopStyles";
+import { productWhatsAppOrderHref } from "@/app/shop/productWhatsApp";
 import type { ShopProduct } from "@/app/shop/shopData";
 import { getShopRequestQuoteHref } from "@/app/shop/storefrontPaths";
 
@@ -39,9 +39,7 @@ export default function ShopProductDetailActions({
   openSiteVisit = false,
   openInstallation = false,
 }: ShopProductDetailActionsProps) {
-  const whatsappHref = `https://wa.me/254722151083?text=${encodeURIComponent(
-    `Hello Betech Solar, I want to order ${product.name} at ${formatCurrency(product.price)}.`,
-  )}`;
+  const whatsappHref = productWhatsAppOrderHref(product.name, product.price);
   const quoteHref = getShopRequestQuoteHref(product.name);
   const policy = product.catalogueConfiguration;
   const installationRequired = Boolean(policy && policy.installationType !== "NOT_REQUIRED" && policy.installationFeeMode !== "UNAVAILABLE");
