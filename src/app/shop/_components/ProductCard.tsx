@@ -36,6 +36,7 @@ export default function ProductCard({ product }: ProductCardProps) {
   const installationRequired = Boolean(product.catalogueConfiguration
     && product.catalogueConfiguration.installationType !== "NOT_REQUIRED"
     && product.catalogueConfiguration.installationFeeMode !== "UNAVAILABLE");
+  const eligibleForProjectActions = Number(product.price) > 100_000;
   const discountPercent =
     product.oldPrice && product.oldPrice > product.price
       ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
@@ -84,7 +85,7 @@ export default function ProductCard({ product }: ProductCardProps) {
         </div>
 
         <div className={`mt-2 ${installationRequired ? "grid grid-cols-2 gap-1.5" : "flex"}`}>
-          {product.stockStatus === "quote_only" ? (
+          {product.stockStatus === "quote_only" && eligibleForProjectActions ? (
             <Link
               href={getShopRequestQuoteHref(product.name)}
               className="inline-flex min-h-7 items-center justify-center rounded-full border border-[#0f9d58]/20 bg-[#effcf4] px-2.5 py-1 text-center text-[9px] font-black uppercase tracking-[0.08em] text-[#0f9d58] transition hover:border-[#0f9d58]/45 hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f9d58]/40 sm:tracking-[0.12em]"
@@ -92,11 +93,11 @@ export default function ProductCard({ product }: ProductCardProps) {
             >
               Request Quote
             </Link>
-          ) : (
+          ) : product.stockStatus !== "quote_only" ? (
             <div className="inline-flex min-h-7 items-center justify-center rounded-full border border-[#0f9d58]/14 bg-[#effcf4] px-2.5 py-1 text-center text-[9px] font-black uppercase tracking-[0.08em] text-[#0f9d58] sm:tracking-[0.12em]">
               {stockLabelMap[product.stockStatus]}
             </div>
-          )}
+          ) : null}
           {installationRequired ? (
             <Link
               href={getShopSiteVisitProductHref(product.slug, product.opsProductId)}
@@ -113,14 +114,14 @@ export default function ProductCard({ product }: ProductCardProps) {
         </div>
 
         <div className="mt-auto grid grid-cols-[1fr_auto] gap-2 pt-3 sm:grid-cols-1 sm:pt-4">
-          {installationRequired ? <BookInstallationButton
+          {installationRequired && eligibleForProjectActions ? <BookInstallationButton
             product={product}
             className="inline-flex min-h-[2.7rem] items-center justify-center gap-1.5 rounded-[14px] bg-[#7a0000] px-3 py-2 text-[11px] font-bold text-white shadow-[0_10px_20px_rgba(122,0,0,0.12)] transition hover:-translate-y-0.5 sm:rounded-[16px] sm:text-[12px]"
-          /> : <AddToCartButton
+          /> : !installationRequired ? <AddToCartButton
             productId={product.id}
             productName={product.name}
             className="inline-flex min-h-[2.7rem] items-center justify-center rounded-[14px] bg-[#7a0000] px-3 py-2 text-[11px] font-bold text-white shadow-[0_10px_20px_rgba(122,0,0,0.12)] transition hover:-translate-y-0.5 sm:rounded-[16px] sm:text-[12px]"
-          />}
+          /> : null}
           <TrackedWhatsAppLink
             href={whatsappHref}
             className="inline-flex min-h-[2.7rem] min-w-[2.7rem] items-center justify-center gap-1.5 rounded-[14px] bg-[linear-gradient(135deg,#11b86a_0%,#0f9d58_55%,#0b7c44_100%)] px-3 py-2 text-[11px] font-bold text-white shadow-[0_10px_20px_rgba(15,157,88,0.16)] transition hover:-translate-y-0.5 sm:rounded-[16px] sm:text-[12px]"
