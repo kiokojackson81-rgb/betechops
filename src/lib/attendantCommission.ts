@@ -1,6 +1,6 @@
 import { getOnlineOpsWindowForTradingPeriod } from "@/lib/onlineOpsWeeks";
 import { getUserCommissionConfigLike } from "@/lib/userCommissionConfig";
-import { nairobiDateKey } from "@/lib/tradingPeriod";
+import { getTradingPeriodFor, nairobiDateKey } from "@/lib/tradingPeriod";
 import type { ReceiptSalesBreakdown } from "@/lib/posReceiptSummary";
 import { prisma } from "@/lib/prisma";
 import { listPayrollAdjustmentEntries } from "@/lib/payrollAdjustmentRepository";
@@ -64,6 +64,7 @@ export async function getAttendantCommissionSummary(opts: { attendantId: string;
     ownershipMode: "staffOnly",
     supportPricingScope: "any",
     profitRecognitionMode: "salesDate",
+    includePendingCarryForward: toDateOnlyKey(start) === toDateOnlyKey(getTradingPeriodFor(new Date()).start),
   });
 
   // Released per-item POS product commissions for this staff period

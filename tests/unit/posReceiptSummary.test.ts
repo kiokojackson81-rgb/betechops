@@ -20,6 +20,28 @@ describe("summarizePosReceiptsForPeriod", () => {
     prisma.supportSale.findMany.mockResolvedValue([]);
   });
 
+  test("shows older pending POD and project receipts as carried forward without counting them as sales", async () => {
+    const old = new Date("2026-12-20T09:00:00Z");
+    const base = { createdAt: old, generatedAt: old, totals: { total: 10000, buyingTotal: 6000 }, order: { totalAmount: 10000, paidAmount: 0, paymentStatus: "UNPAID", status: "PENDING", attendantId: "staff", items: [] } };
+    prisma.receipt.findMany.mockResolvedValueOnce([
+      { ...base, id: "pod", receiptNumber: "POD-1", data: { customerType: "pod", podDelivery: { status: "pending" } } },
+      { ...base, id: "project", receiptNumber: "PROJECT-1", data: { customerType: "project", projectFlow: { isProject: true, stage: "PROJECT_SCHEDULED", projectValue: 10000 } } },
+    ]);
+    const summary = await summarizePosReceiptsForPeriod({ start: new Date("2026-12-24T21:00:00Z"), end: new Date("2027-01-24T20:59:59Z"), userId: "staff", ownershipMode: "staffOnly", includePendingCarryForward: true });
+    expect(summary.receiptBreakdown).toHaveLength(2);
+    expect(summary.receiptBreakdown.every((row: { carriedForward: boolean; eligibleSales: number }) => row.carriedForward && row.eligibleSales === 0)).toBe(true);
+    expect(summary.totalSales).toBe(0);
+  });
+
+  test("counts a carried-forward POD in the period when it is delivered", async () => {
+    const createdAt = new Date("2026-12-20T09:00:00Z");
+    const deliveredAt = "2026-12-26T09:00:00Z";
+    prisma.receipt.findMany.mockResolvedValueOnce([{ id: "pod", createdAt, generatedAt: createdAt, receiptNumber: "POD-2", totals: { total: 10000, buyingTotal: 6000, buyingPriceMode: "TOTAL" }, data: { customerType: "pod", podDelivery: { status: "delivered", deliveredAt } }, order: { orderNumber: "POD-2", totalAmount: 10000, paidAmount: 10000, paymentStatus: "PAID", status: "COMPLETED", attendantId: "staff", items: [{ quantity: 1, sellingPrice: 10000, orderCosts: [{ unitCost: 6000 }], product: {} }] } }]);
+    const summary = await summarizePosReceiptsForPeriod({ start: new Date("2026-12-24T21:00:00Z"), end: new Date("2027-01-24T20:59:59Z"), userId: "staff", ownershipMode: "staffOnly", includePendingCarryForward: true });
+    expect(summary.totalSales).toBe(10000);
+    expect(summary.receiptBreakdown[0]).toMatchObject({ carriedForward: true, eligible: true, eligibleSales: 10000 });
+  });
+
   test("attributes a completed project to its assigned handler", async () => {
     prisma.receipt.findMany
       .mockResolvedValueOnce([
