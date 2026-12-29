@@ -510,7 +510,7 @@ function MarketingReceiptsPageInner() {
               Search
               <input
                 type="search"
-                placeholder="Customer, attendant, receipt..."
+                placeholder="Receipt number, customer name or phone..."
                 value={filters.query}
                 onChange={(event) => setFilters((prev) => ({ ...prev, query: event.target.value }))}
                 className="mt-1 w-full rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
@@ -535,6 +535,7 @@ function MarketingReceiptsPageInner() {
               />
             </label>
           </div>
+          {viewMode === "receipts" && filters.query.trim() ? <p className="mt-2 text-xs text-emerald-200">Searching all accessible receipt history. Clear the search to return to the selected dates.</p> : null}
         </section>
 
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -543,7 +544,7 @@ function MarketingReceiptsPageInner() {
               Visible Receipt Value
             </div>
             <div className="mt-2 text-xl font-semibold text-white">{formatKES(summary.totalSales)}</div>
-            <div className="mt-1 text-xs text-slate-400">{selectedRangeLabel}</div>
+            <div className="mt-1 text-xs text-slate-400">{viewMode === "receipts" && filters.query.trim() ? "All accessible receipt history" : selectedRangeLabel}</div>
             <div className="mt-1 text-[11px] text-slate-500">
               Includes pending, unpaid, and paid receipts shown in this desk.
             </div>
@@ -553,7 +554,7 @@ function MarketingReceiptsPageInner() {
               Receipts
             </div>
             <div className="mt-2 text-2xl font-semibold text-white">{summary.receiptsCount}</div>
-            <div className="mt-1 text-xs text-slate-400">POS receipts in selected range</div>
+            <div className="mt-1 text-xs text-slate-400">{viewMode === "receipts" && filters.query.trim() ? "Matching POS receipts in accessible history" : "POS receipts in selected range"}</div>
           </div>
           <button
             type="button"
@@ -606,7 +607,7 @@ function MarketingReceiptsPageInner() {
               </h2>
               <p className="text-sm text-slate-400">
                 {viewMode === "receipts"
-                  ? "Search receipts, manage POD updates, and capture delivery fees inside the selected range."
+                  ? "Search all accessible receipt history, or clear the search to use the selected date range. Manage POD updates and delivery fees here."
                   : viewMode === "web-orders"
                     ? "Process assigned website orders using the same lifecycle used in admin."
                     : "Review assigned quotation requests, create manual quotations, use prepared templates, and notify customers from one desk."}
@@ -637,10 +638,11 @@ function MarketingReceiptsPageInner() {
               attendantId={impersonateId ?? undefined}
               onlyPos
               summarySalesOnly
+              searchAllHistory
               hideHeader
               showProjectFilter
               initialPodFilter={podFilter}
-              emptyMessage="No receipts found for this range."
+              emptyMessage={filters.query.trim() ? "No matching receipts found in your accessible history." : "No receipts found for this range."}
               onSummary={(panelSummary) =>
                 setSummary({
                   totalSales: panelSummary.totalSales,

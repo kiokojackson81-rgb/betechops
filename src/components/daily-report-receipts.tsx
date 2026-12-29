@@ -68,6 +68,7 @@ type Props = {
   carryForwardPending?: boolean;
   showProjectFilter?: boolean;
   summarySalesOnly?: boolean;
+  searchAllHistory?: boolean;
 };
 
 type ReceiptsApiResponse = {
@@ -200,6 +201,7 @@ export default function DailyReportReceiptsPanel({
   carryForwardPending = false,
   showProjectFilter = false,
   summarySalesOnly = false,
+  searchAllHistory = false,
 }: Props) {
   const [receipts, setReceipts] = useState<DailyReportReceiptRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -209,6 +211,8 @@ export default function DailyReportReceiptsPanel({
   const [lastFetchCount, setLastFetchCount] = useState<number | null>(null);
   const [sessionAttendantId, setSessionAttendantId] = useState<string | null>(null);
   const [debouncedQuery, setDebouncedQuery] = useState(() => q?.trim() ?? "");
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchTotal, setSearchTotal] = useState(0);
   const [podFilter, setPodFilter] = useState<PodFilterValue>(initialPodFilter);
   const [podActionReceipt, setPodActionReceipt] = useState<DailyReportReceiptRow | null>(null);
   const [podActionStatus, setPodActionStatus] = useState<"delivered" | "delivery_failed">("delivered");
@@ -237,6 +241,8 @@ export default function DailyReportReceiptsPanel({
   useEffect(() => {
     onSummaryRef.current = onSummary;
   }, [onSummary]);
+
+  useEffect(() => { setSearchPage(1); }, [debouncedQuery, podFilter, receiptScopeFilter, start, end]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -281,6 +287,10 @@ export default function DailyReportReceiptsPanel({
         const params = new URLSearchParams();
         params.set("includeItems", "false");
         params.set("size", "80");
+        if (searchAllHistory && debouncedQuery) {
+          params.set("searchAllHistory", "1");
+          params.set("page", String(searchPage));
+        }
         // Pending POD is an operational queue, not a period report. Never
         // hide an undelivered order just because a new trading period began.
         const isAllPeriodPendingPodQueue = podFilter === "pod_pending";
@@ -340,6 +350,7 @@ export default function DailyReportReceiptsPanel({
         if (!res.ok) throw new Error(data?.error || "Failed to load receipts");
         if (!cancelled) {
           const arr = Array.isArray(data?.receipts) ? data.receipts : [];
+          setSearchTotal(Number(data?.paging?.totalCount ?? arr.length));
           const activeArr = arr.filter((receipt) => !isCancelledReceipt(receipt));
           setReceipts(arr);
           setLastFetchCount(arr.length);
@@ -379,7 +390,7 @@ export default function DailyReportReceiptsPanel({
       cancelled = true;
       controller.abort();
     };
-  }, [attendantId, carryForwardPending, debouncedQuery, includeLedger, onlyPos, paidOnly, podFilter, receiptScopeFilter, reloadKey, resolvedAttendantId, start, end, summarySalesOnly]);
+  }, [attendantId, carryForwardPending, debouncedQuery, includeLedger, onlyPos, paidOnly, podFilter, receiptScopeFilter, reloadKey, resolvedAttendantId, start, end, summarySalesOnly, searchAllHistory, searchPage]);
 
   // If we don't have an attendantId prop, try fetching the session to determine the logged-in user id
   useEffect(() => {
@@ -866,6 +877,15 @@ export default function DailyReportReceiptsPanel({
             })}
           </div>
         )}
+        {searchAllHistory && debouncedQuery && searchTotal > 80 ? (
+          <div className="flex items-center justify-between gap-3 pt-3 text-sm text-slate-300">
+            <span>Search results · page {searchPage} of {Math.ceil(searchTotal / 80)} ({searchTotal} receipts)</span>
+            <div className="flex gap-2">
+              <button type="button" disabled={loading || searchPage <= 1} onClick={() => setSearchPage((page) => page - 1)} className="rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">Previous</button>
+              <button type="button" disabled={loading || searchPage * 80 >= searchTotal} onClick={() => setSearchPage((page) => page + 1)} className="rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">Next</button>
+            </div>
+          </div>
+        ) : null}
       </div>
       {podActionReceipt ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-2 sm:items-center sm:px-4">

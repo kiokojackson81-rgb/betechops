@@ -194,6 +194,7 @@ export async function GET(req: NextRequest) {
   const includeLedger = includeLedgerParam === null ? true : includeLedgerParam !== "false";
   const paidOnly = ["1", "true", "yes"].includes((url.searchParams.get("paidOnly") || "").toLowerCase());
   const carryForwardPending = ["1", "true", "yes"].includes((url.searchParams.get("carryForwardPending") || "").toLowerCase());
+  const searchAllHistory = Boolean(q?.trim()) && ["1", "true", "yes"].includes((url.searchParams.get("searchAllHistory") || "").toLowerCase());
   const start = url.searchParams.get("start");
   const end = url.searchParams.get("end");
   const paymentMethodParam = normalizePaymentMethod(url.searchParams.get("paymentMethod"));
@@ -290,7 +291,7 @@ export async function GET(req: NextRequest) {
   };
 
   const and: Prisma.ReceiptWhereInput[] = [];
-  const shouldApplyGeneratedAtWindow = !carryForwardPending && !isAllPeriodPodQueue && !isProjectOnlyView;
+  const shouldApplyGeneratedAtWindow = !searchAllHistory && !carryForwardPending && !isAllPeriodPodQueue && !isProjectOnlyView;
   if (shouldApplyGeneratedAtWindow) {
     and.push({ createdAt: { lte: endDate } });
   }
@@ -318,6 +319,11 @@ export async function GET(req: NextRequest) {
         { receiptNumber: { contains: reference, mode: "insensitive" } },
         { order: { orderNumber: { contains: reference, mode: "insensitive" } } },
       );
+    }
+    const phoneDigits = q.replace(/\D/g, "");
+    if (phoneDigits.length >= 7) {
+      const nationalNumber = phoneDigits.startsWith("254") ? phoneDigits.slice(3) : phoneDigits.startsWith("0") ? phoneDigits.slice(1) : phoneDigits;
+      if (nationalNumber.length >= 7) searchOr.push({ order: { customerPhone: { contains: nationalNumber } } });
     }
   }
 
@@ -1205,7 +1211,7 @@ export async function GET(req: NextRequest) {
         return rowStatus === requestedOrderStatus;
       })
     : deduped;
-  const filteredByEffectiveDate = isProjectOnlyView
+  const filteredByEffectiveDate = isProjectOnlyView || searchAllHistory
     ? statusFiltered
     : statusFiltered.filter((row) => {
         if (
@@ -1255,7 +1261,7 @@ export async function GET(req: NextRequest) {
   });
 
   filteredByEffectiveDate.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  const totalCount = requestedOrderStatus ? filteredByEffectiveDate.length : summaryRows.length;
+  const totalCount = searchAllHistory || requestedOrderStatus ? filteredByEffectiveDate.length : summaryRows.length;
   const totalSales = summaryRows.reduce((sum, row) => sum + Number(row.total ?? 0), 0);
   const totalProfit = summaryRows.reduce((sum, row) => sum + Number((row as any).profit ?? 0), 0);
   const podReceipts = summaryRows.filter((row) => Boolean((row as any).isPodDelivery)).length;
