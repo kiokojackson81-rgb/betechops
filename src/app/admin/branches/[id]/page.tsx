@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import BranchInventoryPanel from "./BranchInventoryPanel";
 import ReceiptStockReviewPanel from "./ReceiptStockReviewPanel";
+import TransferToNairobi from "./TransferToNairobi";
 
 export const dynamic = "force-dynamic";
 
@@ -354,6 +355,7 @@ export default async function BranchWorkspacePage({
         {approvedLossSummary.units > 0 ? <p className="mt-3 text-sm text-rose-200">Approved loss, damage, exchange and fault requests have removed <strong>{approvedLossSummary.units}</strong> units at an estimated cost of <strong>KES {approvedLossSummary.value.toLocaleString()}</strong>. This is separated from sales margin for review.</p> : null}
         <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} />
       </section>
+      {role === "ADMIN" && /mombasa/i.test(`${branch.name} ${branch.location || ""}`) ? <TransferToNairobi branchId={branch.id} stock={inventory} /> : null}
       <BranchInventoryPanel
         branchId={branch.id}
         initialRows={inventory}

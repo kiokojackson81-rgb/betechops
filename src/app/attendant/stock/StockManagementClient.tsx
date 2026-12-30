@@ -45,6 +45,7 @@ type Props = {
   receiptStockReviews: Array<{ id: string; receiptId: string; note: string | null; reviewedAt: Date; items: Array<{ productId: string; quantity: number }> }>;
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
+  transferNotices: Array<{ id: string; reference: string; productName: string; quantity: number; transferredAt: string; note: string | null }>;
   canManage: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -60,6 +61,7 @@ export default function StockManagementClient({
   receiptStockReviews,
   cancellationNotices,
   nairobiAllocationNotices,
+  transferNotices,
   canManage,
   unexplainedLosses,
   movements,
@@ -112,6 +114,7 @@ export default function StockManagementClient({
   const [weeklyNote, setWeeklyNote] = useState("");
   const [visibleCancellationNotices, setVisibleCancellationNotices] = useState(cancellationNotices);
   const [visibleNairobiAllocationNotices, setVisibleNairobiAllocationNotices] = useState(nairobiAllocationNotices);
+  const [visibleTransferNotices, setVisibleTransferNotices] = useState(transferNotices);
 
   // A staff member can leave this screen open. Remove the notice at its exact
   // twelve-hour expiry instead of waiting for a manual page refresh.
@@ -139,6 +142,29 @@ export default function StockManagementClient({
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
   }, [nairobiAllocationNotices]);
+  useEffect(() => {
+    let timer: number | undefined;
+    const refresh = () => {
+      setVisibleTransferNotices(transferNotices.filter((notice) => Date.parse(notice.transferredAt) + 12 * 60 * 60 * 1000 > Date.now()));
+      const next = transferNotices.map((notice) => Date.parse(notice.transferredAt) + 12 * 60 * 60 * 1000 - Date.now()).filter((delay) => Number.isFinite(delay) && delay > 0).sort((a, b) => a - b)[0];
+      if (next) timer = window.setTimeout(refresh, next + 50);
+    };
+    refresh();
+    return () => { if (timer) window.clearTimeout(timer); };
+  }, [transferNotices]);
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const response = await fetch(`/api/branches/${encodeURIComponent(branch.id)}/transfer-to-nairobi`, { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!cancelled && Array.isArray(data.notices)) setVisibleTransferNotices(data.notices.filter((notice: { transferredAt: string }) => Date.parse(notice.transferredAt) + 12 * 60 * 60 * 1000 > Date.now()));
+      } catch { /* Keep the current notices until the next refresh. */ }
+    };
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [branch.id]);
   const selectSection = (section: StockSection) => {
     setActiveSection(section);
     const url = new URL(window.location.href);
@@ -413,6 +439,13 @@ export default function StockManagementClient({
               </div>
             ))}
           </div>
+        </section>
+      ) : null}
+      {visibleTransferNotices.length ? (
+        <section className="rounded-3xl border border-sky-400/40 bg-sky-500/10 p-5" role="status">
+          <h2 className="text-lg font-semibold text-sky-100">Stock transferred to Nairobi</h2>
+          <p className="mt-1 text-sm text-sky-100/90">Admin recorded the items below as sent to Nairobi and deducted them from {branch.name} stock. This notice expires after 12 hours. Contact admin if you have a question.</p>
+          <div className="mt-3 space-y-2">{visibleTransferNotices.map((notice) => <div key={notice.id} className="rounded-xl border border-sky-300/20 bg-slate-950/50 px-3 py-2 text-sm text-slate-100"><span className="font-semibold">{notice.productName}</span> · {notice.quantity} transferred{notice.note ? <span className="block text-xs text-slate-400">{notice.note}</span> : null}</div>)}</div>
         </section>
       ) : null}
       <nav
