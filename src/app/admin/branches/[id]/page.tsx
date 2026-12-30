@@ -113,6 +113,7 @@ export default async function BranchWorkspacePage({
         id: true,
         receiptNumber: true,
         generatedAt: true,
+        data: true,
         order: {
           select: {
             orderNumber: true,
@@ -200,10 +201,19 @@ export default async function BranchWorkspacePage({
     const allocatedItems = allocated ?? new Map<string, { quantity: number; name: string }>();
     const matched = Boolean(allocated) && allocatedItems.size === expected.size && [...expected].every(([productId, item]) => allocatedItems.get(productId)?.quantity === item.quantity);
     const review = receiptStockReviews.find((review) => review.receiptId === receipt.id) ?? null;
+    const receiptData = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
+      ? receipt.data as Record<string, unknown>
+      : {};
+    const resolution = receiptData.branchStockResolution && typeof receiptData.branchStockResolution === "object" && !Array.isArray(receiptData.branchStockResolution)
+      ? receiptData.branchStockResolution as Record<string, unknown>
+      : {};
+    const allocatedFromNairobi = resolution.source === "NAIROBI" && review?.status === "ACCEPTED" && !allocated;
     // An accepted review is a final administrator decision. The receipt should
     // leave the action queue even where the original catalogue lines differ.
     const reviewClosed = review?.status === "ACCEPTED" && (review?.items.length ?? 0) >= allocatedItems.size;
-    const status: "WAITING" | "MATCHED" | "REVIEW" = !allocated
+    const status: "WAITING" | "MATCHED" | "REVIEW" = allocatedFromNairobi
+      ? "MATCHED"
+      : !allocated
       ? "WAITING"
       : matched || reviewClosed
         ? "MATCHED"
@@ -220,6 +230,7 @@ export default async function BranchWorkspacePage({
       allocatedProductItems: allocated ? [...allocated.entries()].map(([productId, item]) => ({ productId, name: item.name, quantity: item.quantity })) : [],
       status,
       review,
+      allocatedFromNairobi,
     };
   });
   const reconciliation = {

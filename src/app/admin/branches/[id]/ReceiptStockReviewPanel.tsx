@@ -12,6 +12,7 @@ type Check = {
   allocatedItems: string;
   allocatedProductItems: Array<{ productId: string; name: string; quantity: number }>;
   status: "WAITING" | "REVIEW" | "MATCHED";
+  allocatedFromNairobi?: boolean;
   review?: { status: string; note: string | null; acknowledgedAt: Date | string | null; items: Array<{ productId: string; action: string }> } | null;
 };
 
@@ -207,11 +208,11 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products }: 
             <button type="button" onClick={() => setOpenId(isOpen ? null : check.id)} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-sm font-semibold text-cyan-200">{isOpen ? "Close preview" : "Preview"}</button>
             {check.status === "WAITING" ? <a href={`/attendant/online/stock?shopId=${encodeURIComponent(branchId)}&section=deduct`} className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-semibold text-slate-950">Allocate / deduct stock</a> : null}
             {check.status === "WAITING" ? <button type="button" disabled={busyId === check.id} onClick={() => void allocateFromNairobi(check)} className="rounded-lg border border-sky-300/50 px-3 py-1.5 text-sm font-semibold text-sky-200 hover:bg-sky-300/10 disabled:opacity-50">Allocated from Nairobi</button> : null}
-            {view === "HISTORY" && check.review?.status === "ACCEPTED" ? <button type="button" disabled={busyId === check.id} onClick={() => void reopenAcceptedDeduction(check)} className="rounded-lg border border-amber-300/50 px-3 py-1.5 text-sm font-semibold text-amber-100 disabled:opacity-50">Reopen & restore stock</button> : null}
+            {view === "HISTORY" && check.review?.status === "ACCEPTED" && !check.allocatedFromNairobi ? <button type="button" disabled={busyId === check.id} onClick={() => void reopenAcceptedDeduction(check)} className="rounded-lg border border-amber-300/50 px-3 py-1.5 text-sm font-semibold text-amber-100 disabled:opacity-50">Reopen & restore stock</button> : null}
             {testReceiptIds.has(check.id) ? <button type="button" disabled={busyId === check.id} onClick={() => void deleteTestReceipt(check)} className="rounded-lg border border-rose-400/50 px-3 py-1.5 text-sm font-semibold text-rose-200 disabled:opacity-50">Delete test receipt</button> : null}
           </div>
         </div>
-        {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.review.status === "ACKNOWLEDGED" ? "Corrected deduction is ready for your final review and acceptance below." : check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note ? ` Reason: ${check.review.note}` : ""}</p> : null}
+        {check.review ? <p className={`mt-3 text-sm ${check.review.status === "ACCEPTED" ? "text-emerald-200" : "text-amber-200"}`}>{check.allocatedFromNairobi ? "Allocated from Nairobi; no branch stock was deducted." : check.review.status === "ACKNOWLEDGED" ? "Corrected deduction is ready for your final review and acceptance below." : check.review.status === "RETURNED" ? "Waiting for staff correction: returned stock is available for the attendant to re-enter correctly." : "Selected deduction items were accepted; stock was not changed."}{check.review.note && !check.allocatedFromNairobi ? ` Reason: ${check.review.note}` : ""}</p> : null}
         {isOpen ? <div className="mt-3 grid gap-3 rounded-lg border border-white/10 bg-slate-900 p-3 md:grid-cols-2">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Printed receipt · {check.expectedUnits} units</p><p className="mt-1 text-sm text-white">{check.expectedItems}</p></div>
           <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Stock deducted · {check.allocatedUnits} units</p><p className="mt-1 text-sm text-white">{check.allocatedItems}</p></div>
