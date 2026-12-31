@@ -24,6 +24,7 @@ import { getPublishedProductReviews } from "@/lib/reviewsReferrals";
 import { auth } from "@/lib/auth";
 import { findSafeCustomerProfileByUserId } from "@/lib/customerProfile";
 import { calculateAccessoriesEstimate } from "@/lib/productCataloguePolicy";
+import { getPopularitySignalsForProducts } from "@/lib/productPopularity";
 
 function normalizeProductText(value: string) {
   return value
@@ -128,7 +129,17 @@ export default async function ShopProductDetailPage({
   const session = await auth();
   const sessionUser = session?.user as { id?: string | null; name?: string | null; email?: string | null; phone?: string | null } | undefined;
   const viewerProfile = sessionUser?.id ? await findSafeCustomerProfileByUserId(sessionUser.id) : null;
-  const relatedProducts = products.filter((item) => item.category === product.category && item.id !== product.id).slice(0, 4);
+  const categoryKey = product.category.trim().toLocaleLowerCase("en-KE").replace(/\s+/g, " ");
+  const categoryProducts = products.filter((item) =>
+    categoryKey && item.category.trim().toLocaleLowerCase("en-KE").replace(/\s+/g, " ") === categoryKey &&
+    item.id !== product.id && !(product.opsProductId && item.opsProductId === product.opsProductId),
+  );
+  const popularity = await getPopularitySignalsForProducts(categoryProducts).catch(() => new Map());
+  const relatedProducts = categoryProducts.sort((left, right) => {
+    const a = popularity.get(left.id);
+    const b = popularity.get(right.id);
+    return (b?.score ?? 0) - (a?.score ?? 0) || (b?.latestAt ?? 0) - (a?.latestAt ?? 0) || left.name.localeCompare(right.name);
+  }).slice(0, 4);
   const stockLabelMap = {
     in_stock: "In stock",
     limited_stock: "Limited stock",
