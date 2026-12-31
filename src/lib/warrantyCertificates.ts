@@ -14,6 +14,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { appendCommissioningAudit, createCommissioningToken, encryptCommissioningToken, hashCommissioningToken, projectSummary } from "@/lib/commissioning";
 import { buildWarrantyCertificatePdf, type WarrantyCertificateSnapshot, type WarrantyEquipment } from "@/lib/warrantyCertificate";
+import { buildCommissioningCertificatePdf } from "@/lib/commissioningCertificate";
 import { sendTransactionalSms } from "@/lib/africasTalking";
 import { sendGeneralCustomerNotificationEmail } from "@/lib/email";
 
@@ -116,24 +117,38 @@ export async function getWarrantyCertificate(
   return includeHistory ? certificates : certificates.find((certificate) => certificate.status === "ISSUED") || null;
 }
 
-export async function issueWarrantyCertificate(input: { receiptId: string; issuedById?: string | null; issuedByName?: string | null; origin: string; reissue?: boolean; reason?: string; warrantyYears?: number[] }) {
+export async function issueWarrantyCertificate(input: { receiptId: string; issuedById?: string | null; issuedByName?: string | null; origin: string; reissue?: boolean; reason?: string; warrantyYears?: number[]; correctionData?: Prisma.InputJsonValue; expectedUpdatedAt?: string }) {
   const session = await commissioningSource(input.receiptId);
   if (!session || session.status !== "ISSUED" || !session.certificateNo || !session.issuedAt) {
     throw new Error("Issue a commissioned and verified Certificate of Completion before generating the warranty certificate.");
   }
+  if (input.expectedUpdatedAt && session.updatedAt.toISOString() !== input.expectedUpdatedAt) throw new Error("The certificate changed. Reload before editing.");
   const existing = await getWarrantyCertificate(input.receiptId);
   if (existing && !input.reissue) return { certificate: existing, reused: true };
+  if (input.correctionData && existing) {
+    const replacement = await prisma.warrantyHistory.findFirst({ where: { certificateId: existing.id, action: "REPLACEMENT" }, select: { id: true } });
+    if (replacement) throw new Error("This warranty has recorded equipment replacements. Its history must be reviewed before changing the original certificate.");
+  }
 
-  const errors = equipmentValidationErrors(session.data);
+  const correctedSession: CommissioningSource = input.correctionData ? { ...session, data: input.correctionData as Prisma.JsonValue } : session;
+  const errors = equipmentValidationErrors(correctedSession.data);
   if (errors.length) throw new Error(errors.join(" "));
+  let correctedCompletion: { url: string; sha256: string } | null = null;
+  if (input.correctionData) {
+    if (!input.reissue || !input.reason?.trim()) throw new Error("A correction reason is required.");
+    if (!process.env.BLOB_READ_WRITE_TOKEN) throw new Error("Project document storage is not configured.");
+    const bytes = await buildCommissioningCertificatePdf({ ...correctedSession, completionPdfUrl: null, completionPdfSha256: null });
+    const blob = await put(`project-documents/${session.id}/completion-correction.pdf`, encryptDocument(bytes), { access: "public", contentType: "application/octet-stream", addRandomSuffix: true });
+    correctedCompletion = { url: blob.url, sha256: createHash("sha256").update(bytes).digest("hex") };
+  }
   const issuedAt = new Date();
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const certificateNo = await nextCertificateNumber(issuedAt);
     const verificationToken = createCommissioningToken();
     const verificationUrl = `${input.origin.replace(/\/$/, "")}/verify/warranty/${verificationToken}`;
-    const snapshot = sourceSnapshot(session, certificateNo, verificationUrl, issuedAt);
+    const snapshot = sourceSnapshot(correctedSession, certificateNo, verificationUrl, issuedAt);
     snapshot.coverageStatus = existing?.coverageStatus || "ACTIVE";
-    if (existing && input.reissue) {
+    if (existing && input.reissue && !input.correctionData) {
       const previous = await prisma.warrantyCertificate.findUnique({ where: { id: existing.id }, include: { history: { orderBy: { createdAt: "asc" } } } });
       if (previous) snapshot.equipment = currentWarrantyEquipment(previous);
     }
@@ -170,7 +185,11 @@ export async function issueWarrantyCertificate(input: { receiptId: string; issue
         });
         await tx.warrantyHistory.create({ data: { certificateId: created.id, action: existing ? "REISSUED" : "ISSUED", reason: input.reason || "Issued following successful commissioning", actorId: input.issuedById || "SYSTEM", data: { previousCertificateId: existing?.id || null, completionCertificateId: session.id, warrantyYears: snapshot.equipment.map(row => row.warrantyYears) } } });
         if (existing) await tx.warrantyCertificate.update({ where: { id: existing.id }, data: { status: WarrantyCertificateStatus.SUPERSEDED, supersededAt: issuedAt, supersededById: created.id } });
-        await tx.commissioningSession.update({ where: { id: session.id }, data: { audit: appendCommissioningAudit(session.audit, { at: issuedAt.toISOString(), action: input.reissue ? "WARRANTY_CERTIFICATE_REISSUED" : "WARRANTY_CERTIFICATE_ISSUED", actorId: input.issuedById || null, detail: { certificateNo, completionCertificateNo: session.certificateNo, version } }) } });
+        const updated = await tx.commissioningSession.updateMany({ where: { id: session.id, updatedAt: session.updatedAt, status: "ISSUED" }, data: {
+          ...(input.correctionData && correctedCompletion ? { data: input.correctionData, completionPdfUrl: correctedCompletion.url, completionPdfSha256: correctedCompletion.sha256 } : {}),
+          audit: appendCommissioningAudit(session.audit, { at: issuedAt.toISOString(), action: input.correctionData ? "CERTIFICATE_DETAILS_CORRECTED" : input.reissue ? "WARRANTY_CERTIFICATE_REISSUED" : "WARRANTY_CERTIFICATE_ISSUED", actorId: input.issuedById || null, detail: { certificateNo, completionCertificateNo: session.certificateNo, version, reason: input.reason || null, previousCompletionPdfUrl: input.correctionData ? session.completionPdfUrl : null, previousCompletionPdfSha256: input.correctionData ? session.completionPdfSha256 : null } }),
+        } });
+        if (updated.count !== 1) throw new Error("The certificate changed while saving. Reload and try again.");
         return created;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return { certificate, reused: false };

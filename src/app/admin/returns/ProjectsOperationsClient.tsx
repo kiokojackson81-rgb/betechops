@@ -3,6 +3,7 @@
 import Link from "next/link";
 import ProjectSmsPanel from "./ProjectSmsPanel";
 import ProjectDocuments from "./ProjectDocuments";
+import CertificateCorrection from "./CertificateCorrection";
 import CertificateReviewPanel from "./CertificateReviewPanel";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { showToast } from "@/lib/ui/toast";
@@ -2410,6 +2411,7 @@ export default function ProjectsOperationsClient({
                                           <ProjectDocuments receiptId={row.id} />
                                         </div>
                                         <CertificateReviewPanel receiptId={row.id} showSms={false} onCertified={() => void load()} />
+                                        <CertificateCorrection receiptId={row.id} />
                                         <ProjectSmsPanel receiptId={row.id} />
                                         {commissioningLinks[row.id] ? (
                                           <div className="mt-3 break-all rounded-xl bg-[#08111d] p-3 text-xs text-cyan-100">
