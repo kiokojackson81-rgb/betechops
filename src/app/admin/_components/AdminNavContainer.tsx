@@ -60,7 +60,7 @@ export default function AdminNavContainer() {
 
   return (
     <div className="relative z-[210] isolate mx-auto max-w-7xl overflow-visible px-2 py-2 pointer-events-auto md:px-4">
-      <div className="flex items-center gap-3">
+      <div className="relative z-10 flex items-center gap-3">
       <button
         data-nav-toggle="1"
         aria-label="Toggle navigation menu"

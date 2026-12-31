@@ -7,7 +7,7 @@ export default function AdminHeaderShell({ children }: { children: React.ReactNo
   const pathname = usePathname();
 
   // Hide the admin header for the public admin login page
-  if (pathname?.startsWith("/admin/login")) {
+  if (pathname === "/admin/login" || pathname?.startsWith("/admin/login/")) {
     return null;
   }
 
