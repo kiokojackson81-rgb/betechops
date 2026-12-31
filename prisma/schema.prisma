@@ -8,6 +8,31 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model AdminLoginActivity {
+  id        String   @id @default(cuid())
+  userId    String
+  outcome   String
+  method    String
+  ipAddress String?
+  userAgent String?
+  trusted   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model AdminTrustedDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  label     String
+  userAgent String?
+  createdAt DateTime @default(now())
+  lastSeenAt DateTime?
+
+  @@index([userId])
+}
+
 model User {
   id                                   String                          @id @default(cuid())
   email                                String?                         @unique

@@ -68,6 +68,7 @@ export default function AdminUserMenu({ compact = false }: { compact?: boolean }
         <div role="menu" className="absolute right-0 mt-2 w-48 rounded-lg border border-white/10 bg-[var(--panel,#121723)] shadow-lg p-2 text-sm z-50">
           <div className="px-2 py-1 text-xs uppercase tracking-wide text-slate-400">Account</div>
           <Link href="/admin/settings" role="menuitem" className="block px-2 py-1 rounded hover:bg-white/5">Settings</Link>
+          <Link href="/admin/login-activity" role="menuitem" className="block px-2 py-1 rounded hover:bg-white/5">Login activity</Link>
           <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} role="menuitem" className="w-full text-left block px-2 py-1 rounded hover:bg-white/5 disabled:opacity-60">
             {signingOut ? "Signing out…" : "Sign out"}
           </button>

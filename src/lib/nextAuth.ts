@@ -10,6 +10,7 @@ import { Prisma } from "@prisma/client";
 import { getKenyanPhoneVariants, normalizeKenyanPhone } from "@/lib/phone";
 import { PRODUCT_CONTRIBUTOR_EMAIL } from "@/lib/productContributorConfig";
 import { isStephenOtpProtectedUser, verifyStephenLoginOtp } from "@/lib/stephenLoginOtp";
+import { recordAdminLogin } from "@/lib/adminLoginActivity";
 
 type ExtendedToken = {
   email?: string;
@@ -99,11 +100,11 @@ export const authOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         const email = (credentials?.email || "").trim().toLowerCase();
         const password = credentials?.password || "";
 
-        if (!email || !password) return null;
+        if (!email) return null;
 
         // Seed the dedicated catalogue contributor only when it first signs in.
         // Existing accounts are never changed here, including their password.
@@ -140,17 +141,22 @@ export const authOptions = {
           },
         });
 
-        if (!user || !user.isActive || !user.password) return null;
+        const record = (outcome: "SUCCESS" | "FAILURE") => user?.role === "ADMIN"
+          ? recordAdminLogin(user.id, outcome, "Password", (req.headers || {}) as Record<string, unknown>)
+          : Promise.resolve();
+        if (!user || !user.isActive || !user.password || !password) { await record("FAILURE"); return null; }
         const isCorporateUser = email.endsWith(REQUIRED_DOMAIN);
         const isAgentUser = Boolean(user.agentProfile);
-        if (!isCorporateUser && !isAgentUser) return null;
+        if (!isCorporateUser && !isAgentUser) { await record("FAILURE"); return null; }
 
         const valid = await bcrypt.compare(password, user.password);
-        if (!valid) return null;
+        if (!valid) { await record("FAILURE"); return null; }
 
         // Stephen's password verifies the first factor only. The dedicated OTP
         // provider below is the only path that may create his session.
         if (isStephenOtpProtectedUser(user)) return null;
+
+        await record("SUCCESS");
 
         return {
           id: user.id,
@@ -169,7 +175,7 @@ export const authOptions = {
         challengeId: { label: "SMS challenge", type: "text" },
         code: { label: "Verification code", type: "text" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         try {
           const userId = await verifyStephenLoginOtp(
             String(credentials?.challengeId || ""),
@@ -187,6 +193,7 @@ export const authOptions = {
             },
           });
           if (!user || !user.isActive || !isStephenOtpProtectedUser(user)) return null;
+          if (user.role === "ADMIN") await recordAdminLogin(user.id, "SUCCESS", "Password and SMS", (req.headers || {}) as Record<string, unknown>);
           return {
             id: user.id,
             email: user.email,
@@ -209,7 +216,7 @@ export const authOptions = {
       credentials: {
         verificationToken: { label: "Phone verification token", type: "text" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         const verificationToken = String(credentials?.verificationToken || "").trim();
         if (!verificationToken) return null;
 
@@ -221,6 +228,7 @@ export const authOptions = {
         // Stephen must use password plus the dedicated SMS challenge; a generic
         // phone OTP cannot be used as an alternate way around that policy.
         if (!resolved || !resolved.isActive || isStephenOtpProtectedUser(resolved)) return null;
+        if (resolved.role === "ADMIN") await recordAdminLogin(resolved.id, "SUCCESS", "Phone verification", (req.headers || {}) as Record<string, unknown>);
 
         const resolvedAgent = await resolveAgentProfileForAuth({
           userId: resolved.id,
