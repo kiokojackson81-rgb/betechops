@@ -3375,7 +3375,8 @@ model BranchStockDeductionRequest {
 model BranchStockRequest {
   id String @id @default(cuid())
   shopId String
-  productId String
+  productId String?
+  requestedName String?
   quantity Int
   status BranchStockRequestStatus @default(PENDING)
   requestedById String

@@ -33,6 +33,7 @@ type Movement = {
   product: { name: string; sku: string };
 };
 type PendingStock = {
+  requestedName?: string | null;
   id: string;
   quantity: number;
   note: string | null;
@@ -237,6 +238,7 @@ export default function BranchInventoryPanel({
     }
   }
 
+  const [review, setReview] = useState<Record<string, { existingSku?: string; sellingPrice?: string }>>({});
   async function reviewRestock(id: string, action: "APPROVE" | "REJECT") {
     setSaving(true);
     const res = await fetch(
@@ -244,7 +246,7 @@ export default function BranchInventoryPanel({
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...review[id] }),
       },
     );
     const data = await res.json();
@@ -719,6 +721,16 @@ export default function BranchInventoryPanel({
                   <span>
                     <strong>{entry.product.name}</strong> · {entry.quantity}{" "}
                     pieces
+                    {entry.note && <span className="block text-slate-400">{entry.note}</span>}
+                    {entry.requestedName && !entry.product.id && <span className="mt-2 block space-y-2">
+                      <span className="block text-amber-300">New item request. Match an existing SKU or set a selling price to create the product on approval.</span>
+                      <input aria-label="Existing SKU" placeholder="Existing SKU" className="rounded-lg bg-slate-950 p-2"
+                        value={review[entry.id]?.existingSku ?? ""}
+                        onChange={e => setReview({ ...review, [entry.id]: { existingSku: e.target.value } })} />
+                      <input aria-label="New product selling price in KSh" placeholder="New price (KSh)" type="number" min="0.01" step="0.01" className="rounded-lg bg-slate-950 p-2"
+                        value={review[entry.id]?.sellingPrice ?? ""}
+                        onChange={e => setReview({ ...review, [entry.id]: { sellingPrice: e.target.value } })} />
+                    </span>}
                   </span>
                   <span className="flex gap-2">
                     <button

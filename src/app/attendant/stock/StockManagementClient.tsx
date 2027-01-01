@@ -1,4 +1,5 @@
 "use client";
+import CatalogueRestock from "./CatalogueRestock";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 type Product = {
@@ -36,7 +37,7 @@ type Props = {
   }>;
   requests: Array<{
     id: string;
-    productId: string;
+    productId: string | null;
     quantity: number;
     status: string;
     note: string | null;
@@ -46,6 +47,7 @@ type Props = {
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
   transferNotices: Array<{ id: string; reference: string; productName: string; quantity: number; transferredAt: string; note: string | null }>;
+  catalogueRestock: boolean;
   canReceive: boolean;
   unexplainedLosses: number;
   movements: Movement[];
@@ -62,6 +64,7 @@ export default function StockManagementClient({
   cancellationNotices,
   nairobiAllocationNotices,
   transferNotices,
+  catalogueRestock,
   canReceive,
   unexplainedLosses,
   movements,
@@ -878,7 +881,7 @@ export default function StockManagementClient({
           Submit weekly stock take
         </button>
       </section> : null}
-      {activeSection === "restock" ? <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
+      {activeSection === "restock" && catalogueRestock ? <CatalogueRestock branchId={branch.id} inventory={inventory} /> : activeSection === "restock" ? <section className="rounded-3xl border border-amber-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Request restock</h2>
         <p className="mt-1 text-sm text-slate-400">
           Out-of-stock items are shown first. Search to request any other stock item. Admin approval

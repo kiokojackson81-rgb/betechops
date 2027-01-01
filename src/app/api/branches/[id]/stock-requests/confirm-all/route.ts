@@ -39,6 +39,7 @@ export async function POST(
 
   await prisma.$transaction(async (tx) => {
     for (const request of requests) {
+      if (!request.productId) throw new Error("Approved request missing product");
       await recordBranchStockMovement(tx, {
         shopId,
         productId: request.productId,

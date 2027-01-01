@@ -244,7 +244,7 @@ export default async function BranchWorkspacePage({
     where: { stockTakeId: { in: pendingStockTakes.map((take) => take.id) } },
   });
   const pendingProducts = await prisma.product.findMany({
-    where: { id: { in: pendingRequests.map((request) => request.productId) } },
+    where: { id: { in: pendingRequests.flatMap(request => request.productId ? [request.productId] : []) } },
     select: { id: true, name: true, sku: true },
   });
   const pendingStock = pendingRequests.map((request) => ({
@@ -254,9 +254,10 @@ export default async function BranchWorkspacePage({
     status: request.status,
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
+    requestedName: request.requestedName,
     product: pendingProducts.find(
       (product) => product.id === request.productId,
-    ) ?? { id: request.productId, name: "Stock item", sku: "" },
+    ) ?? { id: request.productId ?? "", name: request.requestedName ?? "Stock item", sku: "" },
   }));
 
   return (

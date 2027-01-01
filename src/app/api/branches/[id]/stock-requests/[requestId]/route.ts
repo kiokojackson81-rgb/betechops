@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { deliveryAccess } from "@/lib/branchDelivery";
 import { NextResponse } from "next/server";
 import { getActorId, requireRole } from "@/lib/api";
@@ -58,7 +59,34 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (action === "APPROVE" || action === "REJECT") {
     if (!privileged) return NextResponse.json({ error: "Only admin can approve stock requests" }, { status: 403 });
+    if (request.requestedName && auth.role !== "ADMIN") return NextResponse.json({ error: "Only admin can review a new product." }, { status: 403 });
     if (request.status === "RECEIVED") return NextResponse.json({ error: "Stock already received" }, { status: 409 });
+    if (action === "APPROVE" && !request.productId) {
+      const name = request.requestedName?.trim();
+      const sku = String(body?.existingSku ?? "").trim();
+      const price = Number(body?.sellingPrice);
+      if (!name || request.status !== "PENDING" || (!sku && (!Number.isFinite(price) || price <= 0))) {
+        return NextResponse.json({ error: "Enter an existing SKU or a positive selling price for the new product." }, { status: 400 });
+      }
+      const match = sku ? await prisma.product.findFirst({
+        where: { sku: { equals: sku, mode: "insensitive" }, isActive: true }, select: { id: true },
+      }) : null;
+      if (sku && !match) return NextResponse.json({ error: "Active SKU not found." }, { status: 400 });
+      if (!match) {
+        const duplicate = await prisma.product.findFirst({ where: { name: { equals: name, mode: "insensitive" }, isActive: true }, select: { sku: true } });
+        if (duplicate) return NextResponse.json({ error: "Product already exists. Enter SKU " + duplicate.sku }, { status: 409 });
+      }
+      const updated = await prisma.$transaction(async tx => {
+        const product = match ?? await tx.product.create({
+          data: { name, sku: "POS-" + randomUUID().slice(0, 12).toUpperCase(), category: "pos", sellingPrice: price, isActive: true },
+        });
+        return tx.branchStockRequest.update({
+          where: { id: request.id, status: "PENDING", productId: null },
+          data: { productId: product.id, status: "APPROVED", approvedById: actorId, approvedAt: new Date() },
+        });
+      });
+      return NextResponse.json({ request: updated });
+    }
     const status = action === "APPROVE" ? "APPROVED" : "REJECTED";
     const updated = await prisma.branchStockRequest.update({ where: { id: request.id, status: request.status }, data: { status, approvedById: actorId, approvedAt: new Date() } }); return NextResponse.json({ request: updated });
   }
@@ -69,9 +97,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     receiver = access.restricted;
   }
   if (action === "CONFIRM_RECEIVED") {
-    if (request.status !== "APPROVED") return NextResponse.json({ error: "Only approved stock can be received" }, { status: 400 });
+    if (!request.productId || request.status !== "APPROVED") return NextResponse.json({ error: "Only approved stock can be received" }, { status: 400 });
     if (!receiver && !privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only the requesting staff member can confirm receipt" }, { status: 403 });
-    const updated = await prisma.$transaction(async tx => { await recordBranchStockMovement(tx, { shopId, productId: request.productId, quantityDelta: request.quantity, type: "RECEIVE", actorId, reference: `STOCK-REQUEST:${request.id}`, note: `Confirmed stock request ${request.id}` }); return tx.branchStockRequest.update({ where: { id: request.id, status: "APPROVED", quantity: request.quantity }, data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() } }); }); return NextResponse.json({ request: updated });
+    const updated = await prisma.$transaction(async tx => { await recordBranchStockMovement(tx, { shopId, productId: request.productId!, quantityDelta: request.quantity, type: "RECEIVE", actorId, reference: `STOCK-REQUEST:${request.id}`, note: `Confirmed stock request ${request.id}` }); return tx.branchStockRequest.update({ where: { id: request.id, status: "APPROVED", quantity: request.quantity }, data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() } }); }); return NextResponse.json({ request: updated });
   }
   if (action === "DISPUTE") {
     if (request.status !== "APPROVED") return NextResponse.json({ error: "Only pending delivery confirmations can be disputed" }, { status: 400 });
