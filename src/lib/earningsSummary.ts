@@ -173,6 +173,7 @@ export async function getEarningsSummaryForUser(opts: { userId: string; asOf?: D
       end,
       userId: userIdForPos,
       ownershipMode: userIdForPos ? "staffOnly" : undefined,
+      profitRecognitionMode: isPosProfit10 ? "recognizedDate" : "salesDate",
       paymentScope: commissionConfig.salesCommissionMode === "POS_PROFIT_10" ? "all" : "paidOnly",
     });
   }

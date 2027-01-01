@@ -204,6 +204,7 @@ async function computePosOnlyReceiptSummary(options: SummaryOptions): Promise<Po
     // Sales stay on their completed-sale date. Profit enters this admin
     // dashboard on the date complete buying-price evidence was recorded.
     profitRecognitionMode: "recognizedDate",
+    includeProfitCarryForward: true,
     docType: options.docType, paymentMethod: options.paymentMethod, search: options.search,
     customerType: options.customerType, podStatus: options.podStatus,
   });
@@ -213,7 +214,7 @@ async function computePosOnlyReceiptSummary(options: SummaryOptions): Promise<Po
   const isOperationalPodQueue =
     options.salesOnly === false && options.customerType?.toLowerCase() === "pod";
   const podQueueRows = isOperationalPodQueue
-    ? summary.receiptBreakdown.filter((row) => row.reason !== "Cancelled")
+    ? summary.receiptBreakdown.filter((row) => !row.profitOnly && row.reason !== "Cancelled")
     : [];
   const podQueueValue = podQueueRows.reduce((sum, row) => sum + Number(row.sales ?? 0), 0);
   const podQueueItems = podQueueRows.reduce((sum, row) => sum + Number(row.itemCount ?? 0), 0);
@@ -226,11 +227,11 @@ async function computePosOnlyReceiptSummary(options: SummaryOptions): Promise<Po
     },
     { mpesa: { totalSales: 0, count: 0 }, cash: { totalSales: 0, count: 0 } },
   );
-  const contributors: ProfitReceiptContributor[] = summary.receiptBreakdown.filter(row => row.eligible).map(row => ({
+  const contributors: ProfitReceiptContributor[] = summary.receiptBreakdown.filter(row => row.profitRecognized).map(row => ({
     source: "pos", id: row.receiptId, key: buildReceiptKey(row.receiptKey, row.receiptId), receiptNumber: row.receiptKey,
-    sellingTotal: row.eligibleSales, buyingTotal: row.buyingTotal ?? 0, profit: row.profit,
+    sellingTotal: row.sales, buyingTotal: row.buyingTotal ?? 0, profit: row.profit,
   }));
-  const awaitingPricingCount = summary.receiptBreakdown.filter(row => row.reason === "Awaiting complete buying prices").length;
+  const awaitingPricingCount = summary.receiptBreakdown.filter(row => row.pricingPending === true).length;
   return { totalSales: isOperationalPodQueue ? podQueueValue : summary.totalSales, totalCost: contributors.reduce((sum, row) => sum + row.buyingTotal, 0),
     totalProfit: summary.totalProfit, totalProfitPriced: summary.totalProfit, totalProfitInclusive: summary.totalProfit,
     receiptsCount: isOperationalPodQueue ? podQueueRows.length : summary.totalReceipts, posReceiptsCount: isOperationalPodQueue ? podQueueRows.length : summary.totalReceipts, posTotalSales: isOperationalPodQueue ? podQueueValue : summary.totalSales,

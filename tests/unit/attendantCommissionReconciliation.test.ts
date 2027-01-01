@@ -53,3 +53,31 @@ test("Jeniffer prorated mode does not receive an unconfigured profit fallback", 
   expect(result.directSalesCommission).toBe(0);
   expect(result.totalCommission).toBe(200);
 });
+
+test("profit commission waits for pricing while sales credit remains available", async () => {
+  const unpriced = { receiptId: "sale", eligible: true, eligibleSales: 100, sales: 100, profit: 0, pricingPending: true, reason: "Eligible" };
+  (summarizePosReceiptsForPeriod as jest.Mock).mockResolvedValueOnce({ totalSales: 100, totalProfit: 0, receiptBreakdown: [unpriced] });
+  const sale = await getAttendantCommissionSummary(args);
+  expect(sale.commissionEligibleSales).toBe(100);
+  expect(sale.directSalesCommission).toBe(0);
+  expect(sale.receiptBreakdown[0].eligible).toBe(true);
+  expect(sale.receiptBreakdown[0].reason).toContain("Profit commission pending");
+  (summarizePosReceiptsForPeriod as jest.Mock).mockResolvedValueOnce({ totalSales: 0, totalProfit: 40, receiptBreakdown: [
+    { ...unpriced, pricingPending: false, profitOnly: true, eligible: false, eligibleSales: 0, profit: 40 },
+  ] });
+  const priced = await getAttendantCommissionSummary(args);
+  expect(priced.commissionEligibleSales).toBe(0);
+  expect(priced.directSalesCommission).toBe(4);
+  expect(priced.receiptBreakdown[0].commission).toBe(4);
+});
+
+test("an unpriced eligible sale contributes to tier commission immediately", async () => {
+  (getUserCommissionConfigLike as jest.Mock).mockResolvedValue({ salesCommissionMode: "DEFAULT_TIERS" });
+  (summarizePosReceiptsForPeriod as jest.Mock).mockResolvedValue({ totalSales: 750000, totalProfit: 0, receiptBreakdown: [
+    { receiptId: "tier", eligible: true, eligibleSales: 750000, sales: 750000, profit: 0, pricingPending: true, reason: "Eligible" },
+  ] });
+  const result = await getAttendantCommissionSummary(args);
+  expect(result.commissionEligibleSales).toBe(750000);
+  expect(result.directSalesCommission).toBe(5000);
+  expect(result.receiptBreakdown[0]).toMatchObject({ eligible: true, reason: "Eligible", commission: 5000 });
+});

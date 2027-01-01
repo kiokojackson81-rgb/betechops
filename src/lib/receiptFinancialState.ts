@@ -15,7 +15,14 @@ export function receiptIsFullyPaid(receipt: any): boolean {
   // operational confirmation that collection succeeded, so it is also the
   // payment confirmation. This also keeps older delivered PODs consistent
   // with the current workflow without requiring a second admin action.
-  if (receipt?.data?.podDelivery && isDeliveryReceipt(receipt) && isDeliveryCompleted(receipt)) return true;
+  if (receipt?.data?.podDelivery && isDeliveryReceipt(receipt) && isDeliveryCompleted(receipt)) {
+    // A stale paid marker cannot override a later reduction in recorded payment.
+    const order = receipt.order;
+    if (receipt.data.podDelivery.paidAt && order?.paidAmount != null && order?.totalAmount != null) {
+      return Number(order.paidAmount) >= Number(order.totalAmount);
+    }
+    return true;
+  }
   const order = receipt?.order;
   if (order?.paidAmount != null && order?.totalAmount != null) {
     return Number.isFinite(Number(order.paidAmount)) && Number(order.paidAmount) >= Number(order.totalAmount);

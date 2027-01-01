@@ -2,8 +2,9 @@ jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("@/lib/prisma", () => ({ prisma: {
   receipt: { findMany: jest.fn() }, supportReceipt: { findMany: jest.fn() }, supportSale: { findMany: jest.fn() }, productCost: { findMany: jest.fn() }, commissionEarning: { findMany: jest.fn() },
 } }));
+import { computeDirectProfitShareCommission } from "@/lib/onlineCommission";
 import { prisma } from "@/lib/prisma";
-import { getReceiptRecognitionDate } from "@/lib/receiptRecognition";
+import { getReceiptRecognitionDate, getReceiptProfitRecognitionDate } from "@/lib/receiptRecognition";
 import { computeAdminReceiptSummary } from "@/lib/adminReceiptsSummary";
 import { summarizePosReceiptsForPeriod } from "@/lib/posReceiptSummary";
 import { getReleasedPosProductCommissionForStaffPeriod } from "@/lib/posProductCommission";
@@ -24,17 +25,17 @@ beforeEach(() => {
 test("ordinary sale stays in its completed period when pricing is entered later", async () => {
   for (const summarize of [computeAdminReceiptSummary, summarizePosReceiptsForPeriod]) {
     const old = await summarize({ ...range("2026-09-21"), onlyPos: true, scope: "global" } as any);
-    expect(old.totalSales).toBe(10000); expect(old.totalProfit).toBe(4000);
+    expect(old.totalSales).toBe(10000); expect(old.totalProfit).toBe(summarize === computeAdminReceiptSummary ? 0 : 4000);
     const current = await summarize({ ...range("2026-09-22"), onlyPos: true, scope: "global" } as any);
-    expect(current.totalSales).toBe(0); expect(current.totalProfit).toBe(0);
+    expect(current.totalSales).toBe(0); expect(current.totalProfit).toBe(summarize === computeAdminReceiptSummary ? 4000 : 0);
   }
 });
-test("POD financials stay on delivery day even if costs are entered the following day", async () => {
+test("POD sales stay on delivery day and admin sees profit when costs are entered", async () => {
   receipt.data = { buyingPriceUpdatedAt: tomorrow.toISOString(), podDelivery: { status: "delivered", deliveredAt: today.toISOString() } };
   for (const day of ["2026-09-21", "2026-09-22", "2026-09-23"]) {
     const summary = await computeAdminReceiptSummary({ ...range(day), onlyPos: true, scope: "global" });
     expect(summary.totalSales).toBe(day === "2026-09-22" ? 10000 : 0);
-    expect(summary.totalProfit).toBe(day === "2026-09-22" ? 4000 : 0);
+    expect(summary.totalProfit).toBe(day === "2026-09-23" ? 4000 : 0);
   }
 });
 test.each(["pending", "dispatched", "delivery_failed"])("POD %s never recognizes a financial sale", async status => {
@@ -46,10 +47,11 @@ test.each(["pending", "dispatched", "delivery_failed"])("POD %s never recognizes
     expect(summary.totalProfit).toBe(0);
   }
 });
-test("incomplete ordinary pricing never manufactures a sale", () => {
+test("completed ordinary sale earns sales credit while profit waits for pricing", () => {
   receipt.totals = { total: 10000 };
   receipt.order.items[0].orderCosts = [];
-  expect(getReceiptRecognitionDate(receipt)).toBeNull();
+  expect(getReceiptRecognitionDate(receipt)).toEqual(yesterday);
+  expect(getReceiptProfitRecognitionDate(receipt)).toBeNull();
 });
 test("pricing corrections do not move an already completed receipt to another day", () => {
   receipt.data.financialRecognitionAt = today.toISOString();
@@ -74,7 +76,9 @@ test("historical support pricing validates a completed receipt without moving it
   receipt.order.items = [];
   (prisma.supportReceipt.findMany as jest.Mock).mockResolvedValue([{ receiptKey: "2026-09-22:BETECH202609211", buyingTotal: 6000, items: [{ buyingPrice: 6000, pricedAt: today }] }]);
   const summary = await computeAdminReceiptSummary({ ...range("2026-09-21"), onlyPos: true, scope: "global" });
-  expect(summary.totalSales).toBe(10000); expect(summary.totalProfit).toBe(4000);
+  expect(summary.totalSales).toBe(10000); expect(summary.totalProfit).toBe(0);
+  const priced = await computeAdminReceiptSummary({ ...range("2026-09-22"), onlyPos: true, scope: "global" });
+  expect(priced.totalSales).toBe(0); expect(priced.totalProfit).toBe(4000);
 });
 
 test("projects use completion rather than later pricing for trading-period recognition", () => {
@@ -97,7 +101,7 @@ test("projects use completion rather than later pricing for trading-period recog
   (prisma.commissionEarning.findMany as jest.Mock).mockResolvedValue([{ amount: 200, basis: "product_flat", orderItem: { order: { receipt } } }]);
   expect(await getReleasedPosProductCommissionForStaffPeriod("staff", range("2026-09-22").start, range("2026-09-22").end)).toBe(0);
 });
- test("a fully paid mixed receipt with an unpriced line is visible but not commission eligible", async () => {
+ test("a mixed receipt counts towards sales but earns no profit until every line is priced", async () => {
   receipt.totals = { total: 25000, buyingTotal: 15550, needsPricing: false };
   receipt.order.totalAmount = receipt.order.paidAmount = 25000;
   receipt.order.items = [{ quantity: 2, sellingPrice: 1500, orderCosts: [], product: {} }, { quantity: 1, sellingPrice: 22000, orderCosts: [{ unitCost: 15550, createdAt: today }] }];
@@ -106,7 +110,9 @@ test("projects use completion rather than later pricing for trading-period recog
   expect(result.totalSales).toBe(0);
   // Created yesterday: visible in the full trading period audit, not falsely recognized today.
   const period = await summarizePosReceiptsForPeriod({ start: yesterday, end: tomorrow });
-  expect(period.receiptBreakdown[0]).toMatchObject({ sales: 25000, eligibleSales: 0, reason: "Awaiting complete buying prices" });
+  expect(period.totalProfit).toBe(0);
+  expect(period.totalSales).toBe(25000);
+  expect(period.receiptBreakdown[0]).toMatchObject({ sales: 25000, eligibleSales: 25000, eligible: true, pricingPending: true, profit: 0, reason: "Eligible" });
 });
 test("profit is recomputed from costs rather than stale persisted profit", async () => {
   receipt.totals = { total: 10000, profit: 9999 };
@@ -123,4 +129,31 @@ test("profit is recomputed from costs rather than stale persisted profit", async
     const result = await summarize({ ...range("2026-09-22"), onlyPos: true } as any);
     expect(result.totalProfit).toBe(3500); expect(result.totalSales).toBe(10000);
   }
+});
+
+test("completed KSh 100 receipt counts once and releases only profit after admin enters cost", async () => {
+  receipt.receiptNumber = receipt.order.orderNumber = "BETECH2027010121694";
+  receipt.order.totalAmount = receipt.order.paidAmount = 100;
+  receipt.totals = { total: 100, needsPricing: true };
+  receipt.order.items = [{ quantity: 1, sellingPrice: 100, orderCosts: [], product: {} }];
+  const period = { ...range("2026-09-21"), profitRecognitionMode: "recognizedDate" as const, includeProfitCarryForward: true };
+  const before = await summarizePosReceiptsForPeriod(period);
+  expect(before.totalSales).toBe(100);
+  expect(before.totalProfit).toBe(0);
+  expect(before.receiptBreakdown[0]).toMatchObject({ eligible: true, reason: "Eligible", eligibleSales: 100, pricingPending: true, salesDate: yesterday });
+  const admin = await computeAdminReceiptSummary({ ...period, onlyPos: true, scope: "global" });
+  expect(admin.awaitingPricingCount).toBe(1);
+  receipt.totals = { total: 100, needsPricing: false, buyingTotal: 60, buyingPriceMode: "TOTAL" };
+  const original = await summarizePosReceiptsForPeriod(period);
+  expect(original.totalSales).toBe(100);
+  expect(original.totalProfit).toBe(0);
+  const priced = await summarizePosReceiptsForPeriod({ ...period, ...range("2026-09-22") });
+  expect(priced.totalSales).toBe(0);
+  expect(priced.recordedSales).toBe(0);
+  expect(priced.totalProfit).toBe(40);
+  expect(computeDirectProfitShareCommission(priced.totalSales, priced.totalProfit, 0.1).amount).toBe(4);
+  const pricingDay = await computeAdminReceiptSummary({ ...range("2026-09-22"), onlyPos: true, scope: "global" });
+  expect(pricingDay.totalProfit).toBe(40);
+  expect(pricingDay.totalSales).toBe(0);
+  expect(priced.receiptBreakdown[0]).toMatchObject({ eligibleSales: 0, profitOnly: true, profit: 40 });
 });

@@ -179,7 +179,8 @@ export function computeDirectProfitShareCommission(
   totalProfit: Money,
   percent: number,
 ): CommissionResult {
-  if (totalSales <= 0) return { amount: 0, mode: "none" };
+  // Pricing from an earlier sale can be completed in a period with no new sales.
+  if (totalSales <= 0 && totalProfit <= 0) return { amount: 0, mode: "none" };
   const profit = Math.max(totalProfit ?? 0, 0);
   const amount = Math.round(profit * percent);
   return {

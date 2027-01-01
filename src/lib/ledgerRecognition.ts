@@ -1,5 +1,5 @@
 import { normalizeReceiptNumber as canonicalReceiptNumber } from "@/lib/receiptKey";
-import { getReceiptRecognitionDate, recognitionDate } from "@/lib/receiptRecognition";
+import { hasCompleteReceiptPricing, getReceiptRecognitionDate, recognitionDate } from "@/lib/receiptRecognition";
 import { attachReceiptPricingEvidence } from "@/lib/receiptRecognitionData";
 
 /** Re-date linked POS rows for historical reports without altering source records. */
@@ -46,13 +46,13 @@ export async function ledgerEntriesForRecognitionPeriod<T extends { id: string; 
         const buying = Number(row.buyingTotal) || items.reduce((sum: number, item: any) => sum + Number(item.buyingPrice ?? 0), 0);
         const complete = Number(row.buyingTotal) > 0 || (items.length > 0 && items.every((item: any) => Number(item.buyingPrice) > 0));
         bucket.totalSales += selling;
-        if (complete) bucket.totalProfit += selling - buying;
+        if (complete && (!key || !byNumber.has(key) || hasCompleteReceiptPricing(byNumber.get(key)))) bucket.totalProfit += selling - buying;
       }
       for (const row of bucket.sales) {
         const key = canonicalReceiptNumber(row.receiptNumber);
         if (key && seen.has(key)) continue;
         bucket.totalSales += Number(row.sellingPrice ?? 0);
-        if (Number(row.buyingPrice) > 0) bucket.totalProfit += Number(row.sellingPrice ?? 0) - Number(row.buyingPrice);
+        if (Number(row.buyingPrice) > 0 && (!key || !byNumber.has(key) || hasCompleteReceiptPricing(byNumber.get(key)))) bucket.totalProfit += Number(row.sellingPrice ?? 0) - Number(row.buyingPrice);
       }
       result.push(bucket);
     }

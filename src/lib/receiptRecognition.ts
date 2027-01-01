@@ -11,6 +11,22 @@ export const recognitionDate = (value: unknown): Date | null => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
+/** An unpriced sale still counts toward sales targets. Only complete costs can earn profit. */
+export function hasCompleteReceiptPricing(receipt: any): boolean {
+  const data = record(receipt?.data);
+  const aggregate = readReceiptAggregatePricing(receipt);
+  if (aggregate.isAuthoritativeTotal) return true;
+  if (data.needsPricing === true || receipt?.totals?.needsPricing === true || data.totals?.needsPricing === true) return false;
+  if (receipt?.financialPricingEvidence?.complete) return true;
+  const items = receipt?.order?.items ?? [];
+  if (!items.length) return !receipt?.financialPricingEvidence && aggregate.buyingTotal > 0;
+  return items.every((item: any) => {
+    const costs = [...(item.orderCosts ?? [])].sort((a: any, b: any) =>
+      (recognitionDate(b.createdAt)?.getTime() ?? 0) - (recognitionDate(a.createdAt)?.getTime() ?? 0));
+    return Number(costs[0]?.unitCost ?? item.profitSnapshots?.[0]?.unitCost ?? item.product?.lastBuyingPrice ?? 0) > 0;
+  });
+}
+
 /**
  * One immutable business-event date for sales and sales-based commissions.
  *
@@ -19,6 +35,7 @@ export const recognitionDate = (value: unknown): Date | null => {
  */
 export function getReceiptRecognitionDate(receipt: any): Date | null {
   if (!receipt || isReceiptCancelledForSales(receipt)) return null;
+  if (receipt.order?.status && !["COMPLETED", "DELIVERED"].includes(String(receipt.order.status).toUpperCase())) return null;
   const data = record(receipt.data);
   const flow = readReceiptProjectFlow(data.projectFlow);
   const historicallyCompleted = Boolean(flow?.isProject && flow.stage === "COMPLETED_POSTED");
@@ -26,18 +43,6 @@ export function getReceiptRecognitionDate(receipt: any): Date | null {
   const completedAt = flow?.isProject ? getReceiptProjectCompletionDate(flow, undefined, receipt.generatedAt ?? receipt.createdAt) : null;
   if (flow?.isProject && !completedAt && !historicallyCompleted) return null;
   const pod = record(data.podDelivery);
-  const aggregate = readReceiptAggregatePricing(receipt);
-  const support = receipt.financialPricingEvidence;
-  const items = receipt.order?.items ?? [];
-  const costsKnown = items.length > 0 && items.every((item: any) => {
-    const costs = [...(item.orderCosts ?? [])].sort((a: any, b: any) => (recognitionDate(b.createdAt)?.getTime() ?? 0) - (recognitionDate(a.createdAt)?.getTime() ?? 0));
-    return Number(costs[0]?.unitCost ?? item.profitSnapshots?.[0]?.unitCost ?? item.product?.lastBuyingPrice ?? 0) > 0;
-  });
-  if (!aggregate.isAuthoritativeTotal) {
-    if (!historicallyCompleted && (data.needsPricing === true || receipt.totals?.needsPricing === true)) return null;
-    if (!historicallyCompleted && support && !support.complete && !costsKnown) return null;
-    if (!historicallyCompleted && !support?.complete && !costsKnown && !(aggregate.buyingTotal > 0)) return null;
-  }
   if (isDeliveryReceipt(receipt)) {
     if (deliveryStatus(receipt) !== "delivered") return null;
     return recognitionDate(pod.deliveredAt) ?? recognitionDate(data.deliveredAt) ?? recognitionDate(pod.paidAt) ?? recognitionDate(data.externalPayment && record(data.externalPayment).confirmedAt) ?? recognitionDate(receipt.generatedAt ?? receipt.createdAt);
@@ -63,7 +68,7 @@ export function getReceiptRecognitionDate(receipt: any): Date | null {
  */
 export function getReceiptProfitRecognitionDate(receipt: any): Date | null {
   const salesDate = getReceiptRecognitionDate(receipt);
-  if (!salesDate) return null;
+  if (!salesDate || !hasCompleteReceiptPricing(receipt)) return null;
 
   const data = record(receipt?.data);
   const totals = record(receipt?.totals);

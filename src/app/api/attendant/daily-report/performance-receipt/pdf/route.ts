@@ -1,4 +1,4 @@
-import { getReceiptRecognitionDate } from "@/lib/receiptRecognition";
+import { getReceiptRecognitionDate, hasCompleteReceiptPricing } from "@/lib/receiptRecognition";
 import { attachReceiptPricingEvidence } from "@/lib/receiptRecognitionData";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -853,7 +853,7 @@ export async function GET(req: Request) {
     const dateIso = new Date(date.getTime() + 3 * 3600000).toISOString().slice(0, 10);
     const receiptNumber = row.receiptNumber || row.order?.orderNumber || canonical;
     const amount = extractReceiptAmount(row);
-    const profit = extractReceiptProfit(row, amount);
+    const profit = hasCompleteReceiptPricing(row) ? extractReceiptProfit(row, amount) : 0;
     const paymentMethod = normalizePaymentMethod(
       (row.data as any)?.paymentMethod ?? (row.totals as any)?.paymentMethod ?? "MPESA",
     );
@@ -940,7 +940,7 @@ export async function GET(req: Request) {
           (sum, item) => sum + Math.max(1, Math.trunc(toNumber(item?.quantity) || 1)),
           0,
         ),
-        profit: extractReceiptProfit(row, extractReceiptAmount(row)),
+        profit: hasCompleteReceiptPricing(row) ? extractReceiptProfit(row, extractReceiptAmount(row)) : 0,
         paymentMethod,
         status: (row.order?.paymentStatus || row.order?.status || "").toString().toUpperCase() || "UNKNOWN",
         source: "POS",

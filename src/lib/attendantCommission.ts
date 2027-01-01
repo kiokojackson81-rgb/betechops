@@ -57,13 +57,16 @@ export async function getAttendantCommissionSummary(opts: { attendantId: string;
   };
 
   // POS totals scoped strictly to staffOnly ownership (order.attendantId or data.attendantId)
+  const config = await getUserCommissionConfigLike(attendantId);
+  const profitBased = config.salesCommissionMode === "POS_PROFIT_10";
   const posSummary = await summarizePosReceiptsForPeriod({
     start,
     end,
     userId: attendantId,
     ownershipMode: "staffOnly",
     supportPricingScope: "any",
-    profitRecognitionMode: "salesDate",
+    profitRecognitionMode: profitBased ? "recognizedDate" : "salesDate",
+    includeProfitCarryForward: profitBased,
     includePendingCarryForward: toDateOnlyKey(start) === toDateOnlyKey(getTradingPeriodFor(new Date()).start),
   });
 
@@ -110,7 +113,7 @@ export async function getAttendantCommissionSummary(opts: { attendantId: string;
   }
 
   // Compute direct + marketplace commission using onlineCommission rules, but using STAFF totals
-  const config = await getUserCommissionConfigLike(attendantId);
+
   const calculateDirect = (sales: number, profit: number) => {
     switch (config.salesCommissionMode) {
       case "BRENDAH_DIRECT": return computeBrendahDirectCommission(sales, profit).amount;
@@ -130,13 +133,13 @@ export async function getAttendantCommissionSummary(opts: { attendantId: string;
   const receiptBreakdown = [...posSummary.receiptBreakdown].sort((a, b) =>
     ((a.salesDate ?? a.createdAt)?.getTime() ?? 0) - ((b.salesDate ?? b.createdAt)?.getTime() ?? 0) || a.receiptId.localeCompare(b.receiptId)
   ).map(row => {
-    if (!row.eligible) return { ...row, commission: 0 };
+    if (!row.eligible && !row.profitOnly) return { ...row, commission: 0 };
     cumulativeSales += row.eligibleSales;
     cumulativeProfit += row.profit;
     const next = calculateDirect(cumulativeSales, cumulativeProfit);
     const commission = next - previousCommission;
     previousCommission = next;
-    return { ...row, commission };
+    return { ...row, commission, reason: profitBased && row.pricingPending ? "Eligible · Profit commission pending" : row.reason };
   });
 
   const productUploadTotal = (newProductCommission ?? 0) + (copiedCommission ?? 0) + (editedCommission ?? 0);

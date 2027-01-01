@@ -1,6 +1,6 @@
 import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { receiptFinancialExclusion, receiptSalesOwner } from "@/lib/receiptFinancialState";
-import { getReceiptRecognitionDate } from "@/lib/receiptRecognition";
+import { getReceiptRecognitionDate, hasCompleteReceiptPricing } from "@/lib/receiptRecognition";
 import { attachReceiptPricingEvidence } from "@/lib/receiptRecognitionData";
 import { NextRequest, NextResponse } from "next/server";
 import { PaymentMethod, Prisma, type SupportReceipt } from "@prisma/client";
@@ -768,7 +768,8 @@ export async function GET(req: NextRequest) {
     const fullyPaid =
       String(effectivePaymentStatus).toUpperCase() === "PAID" &&
       Number((r.order as any)?.paidAmount ?? 0) >= Number((r.order as any)?.totalAmount ?? total);
-    const profit = fullyPaid && getReceiptRecognitionDate(r) !== null ? baseProfit : null;
+    const pricingPending = !hasCompleteReceiptPricing(r);
+    const profit = fullyPaid && !pricingPending && getReceiptRecognitionDate(r) !== null ? baseProfit : null;
     const effectiveProjectPaymentStatus = projectFlowData?.paymentStatus ?? null;
     const effectiveProjectStage =
       projectFlowData?.isProject && r.order?.status === "CANCELED"
@@ -826,6 +827,7 @@ export async function GET(req: NextRequest) {
       docType: r.docType,
       createdAt: recognitionDate,
       financialRecognized: Boolean(getReceiptRecognitionDate(r)),
+      pricingPending,
       customerName: r.order?.customerName,
       customerPhone: (r.order as any)?.customerPhone ?? null,
       customerLocation: buildReceiptCustomerLocation(r),
@@ -1237,7 +1239,7 @@ export async function GET(req: NextRequest) {
     const total = Number(row.total ?? 0);
     const buying = Number((row as any).buyingTotal ?? 0);
     const explicit = typeof (row as any).profit === 'number' ? (row as any).profit : undefined;
-    if ((row as any).financialRecognized === false || String((row as any).paymentStatus ?? "").toUpperCase() !== "PAID") {
+    if ((row as any).pricingPending || (row as any).financialRecognized === false || String((row as any).paymentStatus ?? "").toUpperCase() !== "PAID") {
       (row as any).profit = undefined;
     } else if (explicit !== undefined) {
       (row as any).profit = explicit;

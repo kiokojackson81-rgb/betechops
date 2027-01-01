@@ -1,5 +1,6 @@
 import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import {
+  hasCompleteReceiptPricing,
   getReceiptProfitRecognitionDate,
   getReceiptRecognitionDate,
 } from "@/lib/receiptRecognition";
@@ -73,6 +74,7 @@ export type ReceiptSalesBreakdown = {
   receiptId: string; receiptKey: string; customerName: string; source: string; docType: string;
   salesDate: Date | null; createdAt: Date | null; sales: number; eligibleSales: number;
   profit: number; buyingTotal?: number; itemCount: number; paymentMethod: string; paymentStatus: string;
+  pricingPending?: boolean; profitOnly?: boolean; profitRecognized?: boolean;
   reason: string; eligible: boolean; commission?: number;
   carriedForward?: boolean;
   orderNumber?: string | null;
@@ -202,6 +204,7 @@ export async function summarizePosReceiptsForPeriod(period: {
   ownershipMode?: "hybrid" | "issuerOnly" | "staffOnly" | "staffDisplay";
   supportPricingScope?: "user" | "any";
   profitRecognitionMode?: "recognizedDate" | "salesDate";
+  includeProfitCarryForward?: boolean;
   includePendingCarryForward?: boolean;
   paymentScope?: "paidOnly" | "all";
   docType?: string | null;
@@ -511,6 +514,7 @@ export async function summarizePosReceiptsForPeriod(period: {
     ),
   );
 
+  const incompleteSupport = new Set<string>();
   const supportProfitByReceipt = new Map<string, { profit: number; buyingTotal: number; sellingTotal: number }>();
   if (candidateReceiptNumbers.length > 0) {
     const supportRows = await client.supportSale.findMany({
@@ -532,6 +536,7 @@ export async function summarizePosReceiptsForPeriod(period: {
       for (const rawKey of new Set(collectReceiptVariants(row.receiptNumber ?? undefined).map(value => canonicalReceiptNumber(value)))) {
         const canonical = canonicalReceiptNumber(rawKey);
         if (!canonical) continue;
+        if (!(buying > 0)) incompleteSupport.add(canonical);
         const existing = supportProfitByReceipt.get(canonical);
         if (!existing) {
           supportProfitByReceipt.set(canonical, {
@@ -550,6 +555,8 @@ export async function summarizePosReceiptsForPeriod(period: {
     }
   }
 
+  for (const key of incompleteSupport) supportProfitByReceipt.delete(key);
+  const profitByReceipt = new Map<string, number>();
   for (const receipt of filteredReceipts) {
     const key = canonicalKeyForRow(receipt);
     if (seen.has(key)) {
@@ -611,7 +618,8 @@ export async function summarizePosReceiptsForPeriod(period: {
         ? getReceiptProfitRecognitionDate(receipt)
         : salesDate;
     const profitIncluded = isDateInRange(profitDate, period.start, period.end);
-    if (profit && profitIncluded) {
+    if (profitIncluded && hasCompleteReceiptPricing(receipt)) {
+      profitByReceipt.set(receipt.id, profit);
       totalProfit += profit;
     }
   }
@@ -631,35 +639,38 @@ export async function summarizePosReceiptsForPeriod(period: {
     const pendingProject = Boolean(flow?.isProject && !["COMPLETED_POSTED", "CANCELLED"].includes(flow.stage));
     const pendingDelivery = isDeliveryReceipt(receipt) && !["delivered", "failed", "delivery_failed", "cancelled", "canceled"].includes(deliveryStatus(receipt));
     const pendingCarryForward = Boolean(period.includePendingCarryForward && createdBeforePeriod && !isReceiptCancelledForSales(receipt) && (pendingProject || pendingDelivery));
-    if (!isDateInRange(date, period.start, period.end) && !isDateInRange(created, period.start, period.end) && !pendingCarryForward) continue;
-    const reason = receiptFinancialExclusion(receipt) || (!date ? "Awaiting complete buying prices" : !isDateInRange(date, period.start, period.end) ? "Recognized in another period" : "Eligible");
+    const inSalesPeriod = isDateInRange(date, period.start, period.end);
+    const profitOnly = Boolean(period.includeProfitCarryForward && !inSalesPeriod && profitByReceipt.has(receipt.id));
+    if (!inSalesPeriod && !isDateInRange(created, period.start, period.end) && !pendingCarryForward && !profitOnly) continue;
+    const reason = receiptFinancialExclusion(receipt) || (!date ? "Awaiting sales confirmation" : profitOnly ? "Profit from earlier sale" : !inSalesPeriod ? "Recognized in another period" : "Eligible");
     const eligible = reason === "Eligible";
     const sales = extractSales(receipt);
     const support = supportProfitByReceipt.get(key);
-    const calculatedProfit = support && support.buyingTotal > 0 && Math.round(support.sellingTotal) === Math.round(sales)
+    const calculatedProfit = !readReceiptAggregatePricing(receipt).isAuthoritativeTotal && support && support.buyingTotal > 0 && Math.round(support.sellingTotal) === Math.round(sales)
       ? adjustProfitForPodDeliveryFee(support.profit - (Number(receipt.data?.agentSale && (receipt.data.agentSale as any).commissionAmount) || 0), getPodDeliveryFee(receipt.data))
       : computeProfitFromCosts(receipt);
-    const profit = eligible ? calculatedProfit : 0;
+    const pricingPending = eligible && !hasCompleteReceiptPricing(receipt);
+    const profit = profitByReceipt.get(receipt.id) ?? 0;
     // A delivered POD can still be unpaid (normally cash on collection).
     // Keep it out of recognised profit, but make the priced value visible.
     const isDeliveredUnpaidPod =
       isPodReceipt(receipt) &&
       podStatusOf(receipt) === "delivered" &&
       reason === "Payment outstanding or refunded";
-    if (isDeliveredUnpaidPod && calculatedProfit !== 0) {
+    if (isDeliveredUnpaidPod && hasCompleteReceiptPricing(receipt) && calculatedProfit !== 0) {
       deliveredUnpaidPodProfit += calculatedProfit;
       deliveredUnpaidPodCount += 1;
     }
     receiptBreakdown.push({ orderNumber: receipt.order?.orderNumber, receiptId: receipt.id, receiptKey: receipt.receiptNumber || receipt.order?.orderNumber || receipt.id,
       customerName: receipt.order?.customerName || "", source: "POS", docType: receipt.docType || "RECEIPT",
-      salesDate: date, createdAt: created, sales, eligibleSales: eligible ? sales : 0, profit, buyingTotal: eligible ? sales - profit - getPodDeliveryFee(receipt.data) - (Number((receipt.data as any)?.agentSale?.commissionAmount) || 0) : 0, itemCount: countItems(receipt),
+      pricingPending, profitOnly, profitRecognized: profitByReceipt.has(receipt.id), salesDate: date, createdAt: created, sales, eligibleSales: eligible ? sales : 0, profit, buyingTotal: pricingPending ? undefined : eligible || profitOnly ? sales - calculatedProfit - getPodDeliveryFee(receipt.data) - (Number((receipt.data as any)?.agentSale?.commissionAmount) || 0) : 0, itemCount: countItems(receipt),
       paymentMethod: normalizePaymentMethod(receipt.data?.paymentMethod ?? receipt.totals?.paymentMethod) || "MPESA",
       paymentStatus: receipt.order?.paymentStatus || "", reason, eligible, carriedForward: createdBeforePeriod && (pendingCarryForward || isDateInRange(date, period.start, period.end)) && Boolean(flow?.isProject || isDeliveryReceipt(receipt)),
       stockBlockReason: stockDeductionBlock(receipt),
       canAllocateNairobiStock: !stockDeductionBlock(receipt) && Boolean(receipt.order?.shop && (receipt.order.shop.platform !== "POS" || /nairobi/i.test(`${receipt.order.shop.name} ${receipt.order.shop.location || ""}`))) });
   }
   return {
-    recordedSales: receiptBreakdown.filter(row => row.reason !== "Cancelled").reduce((sum, row) => sum + row.sales, 0),
+    recordedSales: receiptBreakdown.filter(row => !row.profitOnly && row.reason !== "Cancelled").reduce((sum, row) => sum + row.sales, 0),
     commissionEligibleSales: totalSales,
     receiptBreakdown: receiptBreakdown.sort((a, b) => ((b.salesDate ?? b.createdAt)?.getTime() ?? 0) - ((a.salesDate ?? a.createdAt)?.getTime() ?? 0)),
     totalSales,
