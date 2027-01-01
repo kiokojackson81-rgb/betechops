@@ -47,6 +47,7 @@ type Props = {
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
   transferNotices: Array<{ id: string; reference: string; productName: string; quantity: number; transferredAt: string; note: string | null }>;
+  defaultSection: "available" | "deduct";
   catalogueRestock: boolean;
   canReceive: boolean;
   unexplainedLosses: number;
@@ -64,6 +65,7 @@ export default function StockManagementClient({
   cancellationNotices,
   nairobiAllocationNotices,
   transferNotices,
+  defaultSection,
   catalogueRestock,
   canReceive,
   unexplainedLosses,
@@ -87,9 +89,9 @@ export default function StockManagementClient({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<StockSection>(
-    sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock" || sectionParam === "deduction"
+    sectionParam === "deduct" || sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock" || sectionParam === "deduction"
       ? sectionParam
-      : "deduct",
+      : defaultSection,
   );
   const [disputeId, setDisputeId] = useState("");
   const [disputeReason, setDisputeReason] = useState("SHORT_DELIVERY");
