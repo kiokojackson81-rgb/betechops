@@ -1,3 +1,4 @@
+import { applyStockRules } from "@/lib/branchSkuStock";
 import { recognitionDay } from "@/lib/receiptRecognition";
 import { summarizePosReceiptsForPeriod } from "@/lib/posReceiptSummary";
 import { NextRequest, NextResponse } from "next/server";
@@ -352,6 +353,7 @@ export async function POST(req: NextRequest, context: ParamsContext) {
         },
       });
 
+      if (desiredStatus === "delivered") await applyStockRules(tx,receiptId);
       // If delivered, create/update support placeholders immediately so PODs
       // stay visible in pricing queues. Only post financial totals once every
       // buying price is already known.

@@ -126,3 +126,26 @@ test("only a fresh rejection can be resubmitted and returns to pending", async (
   expect(tx.nairobiReceiptStockAllocation.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({reviewStatus:"PENDING",reviewedBy:null})}));
   expect(tx.actionLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({action:"RESUBMIT"})}));
 });
+
+test("staff submit only remaining items and cannot double deduct automatic components",async()=>{
+  const version=new Date();
+  const auto={receiptLineId:"kit",productId:"bulbs",quantity:5,source:"INTERNAL"};
+  tx.nairobiReceiptStockAllocation.findUnique.mockResolvedValue({id:"a",shopId:"nairobi",reviewStatus:"PARTIAL",updatedAt:version,lines:[auto]});
+  tx.nairobiReceiptStockAllocation.update.mockResolvedValue({id:"a",reviewStatus:"PENDING"});
+  tx.receipt.findFirst.mockResolvedValue({id:"r1",order:{status:"COMPLETED",items:["kit","line1"].map(id=>({id,quantity:1,product:{name:id}}))}});
+  const body=await request().json();
+  const post=(lines:unknown[])=>POST(new Request(request().url,{method:"POST",body:JSON.stringify({...body,retryVersion:version,lines})}),{params:Promise.resolve({id:"nairobi"})});
+  expect((await post([auto,...body.lines])).status).toBe(409);
+  expect((await post(body.lines)).status).toBe(201);
+  expect(tx.branchInventory.updateMany).toHaveBeenCalledTimes(1);
+  expect(tx.nairobiReceiptStockAllocation.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({lines:[auto,...body.lines],reviewStatus:"PENDING"})}));
+});
+test("first kit accepts multiple component quantities only with explicit kit selection",async()=>{
+  const body=await request().json();
+  body.lines.push({...body.lines[0],productId:"bulbs",quantity:5});
+  const post=()=>POST(new Request(request().url,{method:"POST",body:JSON.stringify(body)}),{params:Promise.resolve({id:"nairobi"})});
+  expect((await post()).status).toBe(409);
+  body.kitIds=["line1"];
+  expect((await post()).status).toBe(201);
+  expect(tx.branchInventory.updateMany).toHaveBeenCalledTimes(2);
+});

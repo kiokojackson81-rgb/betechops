@@ -5,7 +5,7 @@ type Item = { id: string; quantity: number; productId: string; product: { name: 
 type Stock = { quantity: number; product: { id: string; name: string; sku: string } };
 type Entry = { receiptLineId: string; source: "INTERNAL" | "EXTERNAL" | "EXCHANGE" | "DAMAGED"; quantity: string; productId: string; externalName: string; note: string };
 
-export default function NairobiStockDialog({ retryBranchId, receiptId, impersonateId, onClose, onSaved }: { retryBranchId?: string; receiptId: string; impersonateId?: string | null; onClose: () => void; onSaved: () => void }) {
+export default function NairobiStockDialog({ assignedBranchId, retryBranchId, receiptId, impersonateId, onClose, onSaved }: { assignedBranchId?: string; retryBranchId?: string; receiptId: string; impersonateId?: string | null; onClose: () => void; onSaved: () => void }) {
   const [branchId, setBranchId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [stock, setStock] = useState<Stock[]>([]);
@@ -14,12 +14,13 @@ export default function NairobiStockDialog({ retryBranchId, receiptId, impersona
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [retryVersion, setRetryVersion] = useState<string>();
-  const suffix = impersonateId ? `&impersonateId=${encodeURIComponent(impersonateId)}` : "";
+  const [kitIds, setKitIds] = useState<string[]>([]);
+  const suffix = (assignedBranchId ? "&branch=1" : "") + (impersonateId ? `&impersonateId=${encodeURIComponent(impersonateId)}` : "");
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
       try {
-        let id = retryBranchId;
+        let id = retryBranchId || assignedBranchId;
         if (!id) {
         const branchResponse = await fetch("/api/attendant/nairobi-stock-branch" + suffix.replace("&", "?"), { signal: controller.signal });
         const branchData = await branchResponse.json();
@@ -31,19 +32,19 @@ export default function NairobiStockDialog({ retryBranchId, receiptId, impersona
         if (!response.ok) throw new Error(data.error || "Could not load receipt items.");
         if (data.allocated) throw new Error("Stock has already been allocated for this receipt.");
         const receiptItems = (data.receipt.order.items as Item[]).filter((item) => !/delivery\s*fee/i.test(item.product.name));
-        setRetryVersion(data.retryVersion); if (data.reason) setMessage("Rejected — " + data.reason);
+        setRetryVersion(data.retryVersion); if(data.partial) setMessage("Approved SKUs have already been deducted. Only the remaining items are shown."); if (data.reason) setMessage("Rejected — " + data.reason);
         setBranchId(id); setItems(receiptItems); setStock(data.stock);
-        setEntries(receiptItems.map((item) => ({ receiptLineId: item.id, source: "INTERNAL", quantity: String(item.quantity), productId: item.productId, externalName: "", note: "" })));
+        setEntries(receiptItems.map((item) => ({ receiptLineId: item.id, source: "INTERNAL", quantity: String(item.quantity), productId: data.stock.some((row:Stock)=>row.product.id===item.productId) ? item.productId : "", externalName: "", note: "" })));
       } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Could not load receipt items."); }
       finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [receiptId, suffix, retryBranchId]);
+  }, [receiptId, suffix, retryBranchId, assignedBranchId]);
   function update(index: number, change: Partial<Entry>) { setEntries((rows) => rows.map((row, i) => i === index ? { ...row, ...change } : row)); }
   async function save() {
     setBusy(true); setMessage("");
     try {
-      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/nairobi-allocations?${retryBranchId ? "retry=1&" : ""}${impersonateId ? `impersonateId=${encodeURIComponent(impersonateId)}` : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ receiptId, retryVersion, lines: entries.map((entry) => ({ ...entry, quantity: Number(entry.quantity), productId: entry.source === "EXTERNAL" ? null : entry.productId || null })) }) });
+      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/nairobi-allocations?${assignedBranchId ? "branch=1&" : ""}${retryBranchId ? "retry=1&" : ""}${impersonateId ? `impersonateId=${encodeURIComponent(impersonateId)}` : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ receiptId, kitIds, retryVersion, lines: entries.map((entry) => ({ ...entry, quantity: Number(entry.quantity), productId: entry.source === "EXTERNAL" ? null : entry.productId || null })) }) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || "Could not save stock allocation.");
       onSaved(); onClose();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save stock allocation."); } finally { setBusy(false); }
@@ -52,6 +53,10 @@ export default function NairobiStockDialog({ retryBranchId, receiptId, impersona
     <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-cyan-700 bg-slate-950 p-5 text-slate-100">
       <div className="flex items-center justify-between gap-3"><h2 id="nairobi-stock-title" className="text-xl font-semibold">Deduct stock for receipt</h2><button type="button" onClick={onClose} className="rounded border border-slate-600 px-3 py-1">Close</button></div>
       <p className="mt-2 text-sm text-slate-400">Account for every receipt item. You can split a quantity between internal and external stock by adding another line.</p>
+      {items.map(item => <label key={item.id} className="mt-3 block text-sm text-cyan-200">
+        <input type="checkbox" checked={kitIds.includes(item.id)} onChange={e=>setKitIds(e.target.checked ? [...kitIds,item.id] : kitIds.filter(id=>id!==item.id))}/> Allocate kit components for {item.product.name} × {item.quantity}
+      </label>)}
+      {!!kitIds.length && <p className="text-sm text-slate-300">Add a line for each component. Enter totals for all kits sold, including bulbs and accessories.</p>}
       {loading && <p className="mt-4">Loading stock and receipt items…</p>}{message && <p role="alert" className="mt-4 rounded border border-amber-500 p-3 text-amber-200">{message}</p>}
       <div className="mt-4 space-y-3">{entries.map((entry, index) => <div key={`${entry.receiptLineId}-${index}`} className="grid gap-2 rounded-xl border border-slate-700 p-3 sm:grid-cols-2">
         <label className="text-sm">Receipt item<select className="mt-1 w-full rounded border border-slate-600 bg-slate-900 p-2" value={entry.receiptLineId} onChange={(event) => update(index, { receiptLineId: event.target.value })}>{items.map((item) => <option key={item.id} value={item.id}>{item.product.name} · {item.quantity} on receipt</option>)}</select></label>

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { perUnit, type Sold } from "@/lib/stockKitUnit";
 import type { NairobiAllocationLine } from "@/lib/nairobiStockAllocation";
 
 type Line = NairobiAllocationLine & { productName?: string; sku?: string };
@@ -8,15 +9,16 @@ type Row = {
   id: string; receiptId: string; updatedAt: string; number: string; customer: string;
   reviewStatus: string; submittedByName: string; reviewedByName?: string; reviewedAt?: string;
   reviewNote?: string; restriction?: string; cancelled: boolean; lines: Line[];
-  items: { id: string; quantity: number; product: {name: string} }[];
+  items: Sold[];
   history: { action: string; at: string; by: string; items?: string[]; note?: string }[];
 };
-type Data = { allocations: Row[]; stock: { quantity: number; product: { id: string; name: string; sku: string } }[] };
+type Rule = {productId:string; name:string; sku:string; version:string; components:{productId:string;quantity:number}[]};
+type Data = { admin:boolean; rules:Rule[]; allocations: Row[]; stock: { quantity: number; product: { id: string; name: string; sku: string } }[] };
 const field = "min-w-0 rounded-lg border border-slate-600 bg-slate-900 p-2 text-white";
 const date = (value: string) => new Date(value).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" });
 
 const labels: Record<string, string> = {
-  SUBMIT: "Submitted", RESUBMIT: "Resubmitted", REVIEW: "Reviewed", ACCEPT: "Accepted",
+  AUTO_ALLOCATE:"Automatically deducted", SUBMIT: "Submitted", RESUBMIT: "Resubmitted", REVIEW: "Reviewed", ACCEPT: "Accepted",
   REJECT: "Rejected", AMEND: "Amended", CANCELLED: "Cancelled",
 };
 const awaiting = (row: Row) => !row.cancelled && row.reviewStatus === "PENDING";
@@ -31,6 +33,23 @@ export default function NairobiAllocationReview({ branchId }: { branchId: string
   const [history, showHistory] = useState(false);
   const [query, search] = useState("");
   const [limit, setLimit] = useState(25);
+  const [saving, setSaving] = useState(false);
+  async function saveRule(payload: object, question: string) {
+    if (!window.confirm(question)) return;
+    setSaving(true);
+    try {
+      const result = await fetch(base,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      if (!result.ok) throw new Error((await result.json()).error);
+      await load();
+    } catch (e) { window.alert(e instanceof Error ? e.message : "Unable to save rule."); }
+    finally {setSaving(false);}
+  }
+  function describe(parts: Rule["components"]) {
+    return parts.map(c=>{
+      const product = data?.stock.find(s=>s.product.id===c.productId)?.product;
+      return (product ? product.name + " (" + product.sku + ")" : c.productId) + " × " + c.quantity;
+    }).join(", ");
+  }
   const pending = data?.allocations.filter(awaiting) ?? [];
   const past = data?.allocations.filter(archived).sort((a,b) => latest(b) - latest(a)) ?? [];
   const visible = history ? past.filter(row => [
@@ -58,11 +77,33 @@ export default function NairobiAllocationReview({ branchId }: { branchId: string
         className={history === tab ? "rounded-lg bg-emerald-400 px-4 py-2 text-slate-950" : "rounded-lg border border-slate-600 px-4 py-2"}
         onClick={() => showHistory(tab)}>{tab ? "History (" + past.length + ")" : "Awaiting review (" + pending.length + ")"}</button>)}
     </div>
+    {data?.admin && <details className="rounded-xl border border-slate-700 p-3">
+      <summary className="cursor-pointer text-cyan-300">Automatic SKU deductions ({data.rules.length})</summary>
+      <p className="my-2 text-sm text-slate-300">Accept or amend the first allocation, then approve each SKU in History. Rules apply to future eligible sales in this branch only.</p>
+      {data.rules.map(rule=><div key={rule.productId} className="my-2 border-t border-slate-700 py-2">
+        <strong>{rule.name} · {rule.sku}</strong><p>Per unit · {describe(rule.components)}</p>
+        <button disabled={saving} className="text-rose-300" onClick={()=>saveRule({action:"DISABLE",productId:rule.productId,version:rule.version},"Stop future automatic deductions for "+rule.sku+"?")}>Disable rule</button>
+      </div>)}
+    </details>}
     {history ? <input className={field + " w-full"} placeholder="Search history by receipt, customer, staff, status or reason"
       value={query} onChange={e => { search(e.target.value); setLimit(25); }} /> :
       <p className="text-sm text-slate-400">Accept keeps stock unchanged. Amend adjusts the stock difference. Reject returns deducted stock and asks staff to allocate again.</p>}
     {error ? <p role="alert">{error}</p> : !data ? "Loading reviews…" : !visible.length ? (history ? "No matching history." : "No receipts awaiting review.") :
-      visible.slice(0,history ? limit : undefined).map(row => <Review readOnly={history} key={row.id + row.updatedAt} row={row} stock={data.stock} base={base} saved={() => { void load(); router.refresh(); }} />)}
+      visible.slice(0,history ? limit : undefined).map(row => <div key={row.id + row.updatedAt}><Review readOnly={history} row={row} stock={data.stock} base={base} saved={() => { void load(); router.refresh(); }} />
+        {history && data.admin && !row.cancelled && ["ACCEPTED","AMENDED","REVIEWED"].includes(row.reviewStatus) &&
+          row.items.map(item=>{
+            const parts = perUnit(item,row.lines);
+            if (!parts.length || data.rules.some(r=>r.productId===item.productId)) return null;
+            const description = describe(parts);
+            return <div key={item.id} className="rounded-xl border border-cyan-900 bg-slate-900 p-4">
+              <strong>{item.product.name} · {item.product.sku}</strong>
+              <p className="my-2 text-sm">Per unit · {description}</p>
+              <button disabled={saving} className="rounded-lg bg-cyan-300 px-3 py-2 text-slate-950"
+                onClick={()=>saveRule({action:"APPROVE",receiptId:row.receiptId,lineId:item.id,version:row.updatedAt},
+                  "Automatically deduct "+description+" for each "+item.product.sku+" sold by any staff member at this branch?")}>Approve automatic deduction</button>
+            </div>;
+          })}
+      </div>)}
     {history && visible.length > limit && <button className="text-cyan-300" onClick={() => setLimit(limit + 25)}>Show older receipts</button>}
   </section>;
 }
@@ -90,7 +131,7 @@ function Review({ row, stock, base, saved, readOnly }: { readOnly: boolean; row:
   return <article className="space-y-3 rounded-xl border border-slate-700 p-4">
     <div className="flex flex-wrap justify-between gap-2">
       <a className="font-semibold text-cyan-300 underline" href={"/receipts/" + encodeURIComponent(row.receiptId)} target="_blank" rel="noreferrer">{row.number}</a>
-      <span className={row.reviewStatus === "REJECTED" ? "text-rose-300" : "text-slate-200"}>{row.cancelled ? "Cancelled" : pending ? "Awaiting review" : row.reviewStatus}</span>
+      <span className={row.reviewStatus === "REJECTED" ? "text-rose-300" : "text-slate-200"}>{row.cancelled ? "Cancelled" : pending ? "Awaiting review" : row.reviewStatus === "PARTIAL" ? "Remaining items need allocation" : row.reviewStatus}</span>
     </div>
     <p className="text-sm text-slate-400">{row.customer} · Submitted by {row.submittedByName}</p>
     {row.lines.map((line,i) => <div key={i}>{line.productName || line.productId} {line.sku && "(" + line.sku + ")"} × {line.quantity} · {line.source.toLowerCase()} {line.note}</div>)}

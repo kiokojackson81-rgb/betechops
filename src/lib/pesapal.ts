@@ -1,3 +1,4 @@
+import { applyStockRules } from "@/lib/branchSkuStock";
 import "server-only";
 
 import { randomUUID } from "crypto";
@@ -209,20 +210,22 @@ export async function settlePesapalPayment(input: { trackingId: string; merchant
   const requested = Number(pending.amount || 0);
   const paidAfter = completed ? Math.min(Number(order.totalAmount), paidBefore + requested) : paidBefore;
   const receiptData = record(order.receipt.data);
-  await prisma.$transaction([
-    prisma.order.update({ where: { id: order.id }, data: {
+  const receiptId = order.receipt.id;
+  await prisma.$transaction(async tx => {
+    await tx.order.update({ where: { id: order.id }, data: {
       paidAmount: paidAfter,
       paymentStatus: paidAfter >= Number(order.totalAmount) ? "PAID" : paidAfter > 0 ? "PARTIAL" : order.paymentStatus,
       // A Pesapal result is verified directly with Pesapal before this write.
       // It is therefore a completed payment, not merely a payment attempt.
       status: completed && paidAfter >= Number(order.totalAmount) ? "COMPLETED" : order.status,
       metadata: { ...metadata, pesapal: { ...pending, trackingId: input.trackingId, status: completed ? "COMPLETED" : failed ? "FAILED" : "PENDING", verifiedAt: paidAt.toISOString(), providerStatus: body } },
-    } }),
-    prisma.receipt.update({ where: { id: order.receipt.id }, data: { data: {
+    } });
+    await tx.receipt.update({ where: { id: receiptId }, data: { data: {
       ...receiptData,
       ...(completed ? { paymentDate: paidAt.toISOString(), lastPesapalPaymentAt: paidAt.toISOString(), lastPesapalTrackingId: input.trackingId, lastPesapalReference: input.merchantReference } : {}),
-    } } }),
-  ]);
+    } } });
+    if (completed) await applyStockRules(tx,receiptId);
+  });
   if (completed) {
     await sendPesapalOfficeConfirmation({
       order,

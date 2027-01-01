@@ -1,3 +1,4 @@
+import { applyStockRules } from "@/lib/branchSkuStock";
 import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { receiptFinancialExclusion, receiptSalesOwner } from "@/lib/receiptFinancialState";
 import { getReceiptRecognitionDate, hasCompleteReceiptPricing } from "@/lib/receiptRecognition";
@@ -1713,6 +1714,13 @@ export async function POST(req: NextRequest) {
         },
       });
 
+      // Saved kit allocations reference the original order item IDs.
+      if (enforcedShopId) {
+        const previousReceipt = await tx.receipt.findUnique({where:{orderId:orderUpsert.id},select:{id:true}});
+        if (previousReceipt && await tx.nairobiReceiptStockAllocation.findUnique({where:{receiptId:previousReceipt.id},select:{id:true}})) {
+          throw new Error("This receipt already has a stock allocation. Open the existing receipt to review it.");
+        }
+      }
       // clear existing order items for update case (simple approach)
       await tx.orderItem.deleteMany({ where: { orderId: orderUpsert.id } });
 
@@ -1991,7 +1999,8 @@ export async function POST(req: NextRequest) {
       // quantity. If even one line is a kit, manual item, or not available in
       // stock, nothing is deducted here: the whole receipt stays in the stock
       // queue for the attendant to allocate its physical components.
-      if (enforcedShopId && !stockDeductionBlock({ data: receiptData.data, order: { status: orderStatus } })) {
+      if (enforcedShopId && !stockDeductionBlock({ data: receiptData.data, order: { status: orderStatus } }) &&
+          !(await applyStockRules(tx,receipt.id))) {
         const requestedStock = new Map<string, number>();
         for (const item of createdItems) {
           if (item.isDeliveryFee) continue;

@@ -1,3 +1,4 @@
+import { applyStockRules } from "@/lib/branchSkuStock";
 import "server-only";
 
 import { randomUUID } from "crypto";
@@ -1182,6 +1183,7 @@ async function applyConfirmedPaymentInTransaction(
           },
         },
       });
+      await applyStockRules(tx,receipt.id);
     }
   }
 

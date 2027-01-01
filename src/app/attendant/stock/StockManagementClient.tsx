@@ -1,4 +1,5 @@
 "use client";
+import NairobiStockDialog from "@/components/NairobiStockDialog";
 import CatalogueRestock from "./CatalogueRestock";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -47,6 +48,7 @@ type Props = {
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
   transferNotices: Array<{ id: string; reference: string; productName: string; quantity: number; transferredAt: string; note: string | null }>;
+  nairobiAllocation?: boolean;
   defaultSection: "available" | "deduct";
   catalogueRestock: boolean;
   canReceive: boolean;
@@ -65,6 +67,7 @@ export default function StockManagementClient({
   cancellationNotices,
   nairobiAllocationNotices,
   transferNotices,
+  nairobiAllocation,
   defaultSection,
   catalogueRestock,
   canReceive,
@@ -492,7 +495,14 @@ export default function StockManagementClient({
         <p className="mt-1 text-sm text-slate-300">An administrator returned stock from a receipt. Open it below, select the correct branch stock, then submit the corrected deduction for review.</p>
         <div className="mt-3 space-y-2">{receiptStockReviews.map((review) => <div key={review.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950 p-3"><div><p className="font-semibold text-white">Receipt stock correction</p><p className="text-sm text-slate-300">{review.note || "No reason supplied by admin."}</p></div><button type="button" disabled={busy} onClick={() => startReceiptCorrection(review.id)} className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Correct deduction</button></div>)}</div>
       </section> : null}
-      {activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+      {activeSection === "deduct" && nairobiAllocation && !selectedCorrectionReview ? <section className="rounded-3xl border border-white/10 p-5">
+        <h2 className="text-xl font-semibold">Deduct remaining receipt items</h2>
+        <select className="mt-4 w-full rounded-xl bg-slate-950 p-3" value={receiptId} onChange={e=>setReceiptId(e.target.value)}>
+          <option value="">Select your printed receipt</option>
+          {receipts.map(r=><option key={r.id} value={r.id}>{r.receiptNumber ?? r.order.orderNumber} — {r.order.customerName}</option>)}
+        </select>
+        {receiptId && <NairobiStockDialog assignedBranchId={branch.id} receiptId={receiptId} onClose={()=>setReceiptId("")} onSaved={()=>window.location.reload()} />}
+      </section> : activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">
           Deduct stock from a receipt
         </h2>

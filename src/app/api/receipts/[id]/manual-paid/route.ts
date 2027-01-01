@@ -1,3 +1,4 @@
+import { applyStockRules } from "@/lib/branchSkuStock";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { getActorId, requireRole } from "@/lib/api";
@@ -67,6 +68,7 @@ export async function POST(_request: NextRequest, context: ParamsContext) {
       data: { paidAmount: total, paymentStatus: "PAID", status: "COMPLETED" },
     });
     await tx.receipt.update({ where: { id }, data: { data: nextData as Prisma.InputJsonValue } });
+    await applyStockRules(tx,id);
     if (actorId) {
       await tx.actionLog.create({
         data: {

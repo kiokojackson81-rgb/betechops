@@ -1,3 +1,4 @@
+import { perUnit, ruleKey, rulePrefix, stockRule } from "@/lib/branchSkuStock";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
@@ -26,7 +27,7 @@ async function access(shopId: string) {
 const receiptSelect = {
   id: true, issuedById: true, receiptNumber: true, data: true,
   order: { select: { orderNumber: true, customerName: true, attendantId: true, status: true,
-    items: { select: { id: true, quantity: true, product: { select: { name: true } } } } } },
+    items: { select: { id: true, productId: true, quantity: true, product: { select: { name: true, sku: true } } } } } },
 } as const;
 type Params = { params: Promise<{ id: string }> };
 
@@ -43,7 +44,7 @@ export async function GET(_req: Request, { params }: Params) {
     prisma.receipt.findMany({ where: { id: { in: rows.map(row => row.receiptId) } }, select: receiptSelect }),
     prisma.actionLog.findMany({
       where: { OR: [
-        { entity: "NairobiReceiptStockAllocation", entityId: { in: rows.map(row => row.id) }, action: { in: ["SUBMIT", "ACCEPT", "REJECT", "AMEND", "RESUBMIT", "REVIEW"] } },
+        { entity: "NairobiReceiptStockAllocation", entityId: { in: rows.map(row => row.id) }, action: { in: ["AUTO_ALLOCATE", "SUBMIT", "ACCEPT", "REJECT", "AMEND", "RESUBMIT", "REVIEW"] } },
         { entity: "Receipt", entityId: { in: rows.map(row => row.receiptId) }, action: "CANCELLED_AND_CALCULATIONS_REVERSED" },
       ] },
       select: { entity: true, entityId: true, action: true, createdAt: true, after: true, actor: { select: { name: true, email: true } } },
@@ -97,7 +98,8 @@ export async function GET(_req: Request, { params }: Params) {
       })),
     };
   });
-  return NextResponse.json({ allocations, stock }, { headers: { "Cache-Control": "private, no-store" } });
+  const rules = gate.admin ? (await prisma.config.findMany({where:{key:{startsWith:rulePrefix(shopId)}}})).map(c=>({...stockRule.parse(c.json),version:c.updatedAt})) : [];
+  return NextResponse.json({ allocations, stock, admin:gate.admin, rules }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 const reviewInput = z.object({
@@ -149,4 +151,49 @@ export async function PATCH(req: Request, { params }: Params) {
       return NextResponse.json({ ok: true, status });
     });
   } catch (cause) { return error(cause instanceof Error && !cause.message.includes("prisma") ? cause.message : "Could not save review. Refresh and try again."); }
+}
+
+const ruleRequest = z.discriminatedUnion("action", [
+  z.object({action:z.literal("APPROVE"),receiptId:z.string(),lineId:z.string(),version:z.string().datetime()}),
+  z.object({action:z.literal("DISABLE"),productId:z.string(),version:z.string().datetime()}),
+]);
+
+export async function POST(req: Request, { params }: Params) {
+  const {id:shopId} = await params;
+  const gate = await access(shopId);
+  if (!gate.ok) return gate.res;
+  if (!gate.admin) return error("Only admins can approve automatic deductions.",403);
+  const parsed = ruleRequest.safeParse(await req.json().catch(()=>null));
+  if (!parsed.success) return error("Select a receipt SKU.",400);
+  const input = parsed.data;
+  try {
+    return await prisma.$transaction(async tx=>{
+      if (input.action === "DISABLE") {
+        const key = ruleKey(shopId,input.productId);
+        const existing = await tx.config.findUnique({where:{key}});
+        const removed = await tx.config.deleteMany({where:{key,updatedAt:new Date(input.version)}});
+        if (!removed.count || !existing) return error("Rule has changed. Refresh and try again.");
+        await tx.actionLog.create({data:{actorId:gate.actorId,entity:"BranchSkuRule",entityId:key,action:"DISABLE",before:existing.json as Prisma.InputJsonValue}});
+        return NextResponse.json({ok:true});
+      }
+      const {receiptId,lineId,version} = input;
+      await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receiptId} FOR UPDATE`;
+      const allocation = await tx.nairobiReceiptStockAllocation.findUnique({where:{receiptId}});
+      if (!allocation || allocation.shopId!==shopId || allocation.updatedAt.toISOString()!==version ||
+          !["ACCEPTED","AMENDED","REVIEWED"].includes(allocation.reviewStatus)) return error("Accept or amend the allocation before approving a rule.");
+      const receipt = await tx.receipt.findUnique({where:{id:receiptId},select:receiptSelect});
+      const item = receipt?.order.items.find(i=>i.id===lineId);
+      if (!item || !receipt || stockDeductionBlock(receipt) || isDeliveryFeeLabel(item.product.name)) return error("Receipt item unavailable.");
+      const components = perUnit(item,allocationLines.parse(allocation.lines));
+      if (!components.length) return error("Use internal stock with whole quantities per unit.");
+      const count = await tx.branchInventory.count({where:{shopId,productId:{in:components.map(c=>c.productId)}}});
+      if (count!==components.length) return error("All components must belong to this branch.");
+      const key = ruleKey(shopId,item.productId);
+      const json = stockRule.parse({productId:item.productId,sku:item.product.sku,name:item.product.name,
+        approvedBy:gate.actorId,receiptId,components});
+      await tx.config.create({data:{key,json}});
+      await tx.actionLog.create({data:{actorId:gate.actorId,entity:"BranchSkuRule",entityId:key,action:"APPROVE",after:json}});
+      return NextResponse.json({ok:true});
+    });
+  } catch { return error("Unable to save rule. Refresh and check for an existing rule for this SKU."); }
 }

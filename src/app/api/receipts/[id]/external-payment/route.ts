@@ -1,3 +1,4 @@
+import { applyStockRules } from "@/lib/branchSkuStock";
 import { NextRequest, NextResponse } from "next/server";
 import { PaymentMethod } from "@prisma/client";
 import { requireRole } from "@/lib/api";
@@ -137,6 +138,7 @@ export async function POST(req: NextRequest, context: ParamsContext) {
           metadata: nextMetadata,
         },
       });
+      await applyStockRules(tx,receipt.id);
 
       // External Paybill confirmations previously changed the receipt only.
       // Keep a finance-ledger audit row as well. It intentionally has no

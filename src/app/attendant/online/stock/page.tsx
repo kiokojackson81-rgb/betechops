@@ -130,7 +130,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     }, orderBy: { generatedAt: "desc" }, take: 100,
   });
   const submitted = new Set((await prisma.nairobiReceiptStockAllocation.findMany({
-    where: { shopId: branch.id, receiptId: { in: receiptCandidates.map(r => r.id) } }, select: { receiptId: true },
+    where: { shopId: branch.id, reviewStatus: {not:"PARTIAL"}, receiptId: { in: receiptCandidates.map(r => r.id) } }, select: { receiptId: true },
   })).map(entry => entry.receiptId));
   const receipts = receiptCandidates.filter((receipt) => {
     const data = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
@@ -155,5 +155,5 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   }) : [];
   return <><RejectedNairobiStock branchId={branch.id} rows={retries.filter(r => !stockDeductionBlock(r)).map(r => ({
     id: r.id, number: r.receiptNumber || r.order.orderNumber, reason: rejected.find(a => a.receiptId === r.id)?.reviewNote,
-  }))} /><StockManagementClient key={branch.id + userId} defaultSection={defaultSection} branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} nairobiAllocationNotices={nairobiAllocationNotices} transferNotices={transferNotices} catalogueRestock={access.restricted && access.allowed} canReceive={access.allowed} unexplainedLosses={unexplainedLosses} movements={movements} />{nairobi && (isPrivileged || isBenjaminSupervisorEmail(user.email)) ? <NairobiAllocationReview branchId={branch.id} /> : null}</>;
+  }))} /><StockManagementClient nairobiAllocation={nairobi} key={branch.id + userId} defaultSection={defaultSection} branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} nairobiAllocationNotices={nairobiAllocationNotices} transferNotices={transferNotices} catalogueRestock={access.restricted && access.allowed} canReceive={access.allowed} unexplainedLosses={unexplainedLosses} movements={movements} />{nairobi && (isPrivileged || isBenjaminSupervisorEmail(user.email)) ? <NairobiAllocationReview branchId={branch.id} /> : null}</>;
 }

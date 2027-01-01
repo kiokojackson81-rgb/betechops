@@ -1,18 +1,18 @@
-import { GET, PATCH } from "@/app/api/branches/[id]/nairobi-allocation-review/route";
+import { GET, PATCH, POST } from "@/app/api/branches/[id]/nairobi-allocation-review/route";
 import { prisma } from "@/lib/prisma";
 import { requireRoleOrBenjamin } from "@/lib/api";
 jest.mock("@/lib/api", () => ({requireRoleOrBenjamin:jest.fn(),isBenjaminSupervisorEmail:jest.fn()}));
 jest.mock("@/lib/prisma", () => ({prisma:{
   nairobiReceiptStockAllocation:{findMany:jest.fn()},receipt:{findMany:jest.fn()},actionLog:{findMany:jest.fn()},
   branchInventory:{findMany:jest.fn()},user:{findMany:jest.fn()},
-  shop:{findFirst:jest.fn().mockResolvedValue({name:"Nairobi"})},
+  config:{findMany:jest.fn().mockResolvedValue([])}, shop:{findFirst:jest.fn().mockResolvedValue({name:"Nairobi"})},
   userShop:{findUnique:jest.fn()}, $transaction:jest.fn(),
 }}));
 const tx = {
   $queryRaw:jest.fn(), receipt:{findUnique:jest.fn()},user:{findMany:jest.fn()},
   nairobiReceiptStockAllocation:{findUnique:jest.fn(),updateMany:jest.fn()},
   branchStockMovement:{findMany:jest.fn(),create:jest.fn()},
-  branchInventory:{updateMany:jest.fn()},actionLog:{create:jest.fn()},
+  config:{create:jest.fn()}, branchInventory:{count:jest.fn(),updateMany:jest.fn()},actionLog:{create:jest.fn()},
 };
 const line = {receiptLineId:"i",productId:"p",source:"INTERNAL",quantity:2};
 const row = {id:"a",receiptId:"r",shopId:"n",updatedAt:new Date(),reviewStatus:"PENDING",submittedBy:"seller",lines:[line]};
@@ -97,4 +97,18 @@ test("includes cancellation details and prior decisions in the correct receipt t
     {action:"RESUBMIT",items:["p × 2 · internal"]},
     {action:"REJECT",note:"Wrong item"},
   ]});
+});
+
+test("only admin approves per-unit rules from accepted internal stock without touching inventory",async()=>{
+  const post=()=>POST(new Request("http://localhost",{method:"POST",body:JSON.stringify({action:"APPROVE",receiptId:"r",lineId:"i",version:row.updatedAt})}),{params:Promise.resolve({id:"n"})});
+  login("supervisor");
+  expect((await post()).status).toBe(403);
+  login("admin","ADMIN");
+  expect((await post()).status).toBe(409);
+  tx.nairobiReceiptStockAllocation.findUnique.mockResolvedValue({...row,reviewStatus:"ACCEPTED"});
+  tx.receipt.findUnique.mockResolvedValue({...receipt,order:{status:"COMPLETED",items:[{id:"i",productId:"kit",quantity:2,product:{name:"Kit",sku:"KIT"}}]}});
+  tx.branchInventory.count.mockResolvedValue(1);
+  expect((await post()).status).toBe(200);
+  expect(tx.config.create).toHaveBeenCalledWith({data:{key:"stock-kit:n:kit",json:expect.objectContaining({components:[{productId:"p",quantity:1}],sku:"KIT"})}});
+  expect(tx.branchInventory.updateMany).not.toHaveBeenCalled();
 });

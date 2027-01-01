@@ -1,4 +1,4 @@
-import { benjaminNairobiBranch } from "@/lib/nairobiReceiptAccess";
+
 import { NextResponse } from "next/server";
 import { resolveTargetUserId } from "@/lib/resolveTargetUser";
 import { getAttendantCommissionSummary } from "@/lib/attendantCommission";
@@ -13,9 +13,16 @@ export async function GET(req: Request) {
   const period = parseTradingPeriodKey(key ?? undefined) ?? getTradingPeriodFor(new Date());
   const summary = await getAttendantCommissionSummary({ attendantId: identity.resolvedUserId, start: period.start, end: period.end });
   const nairobiStockEnabled = process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true";
-  const assigned = await benjaminNairobiBranch(identity.resolvedUserId);
+  const assigned = (await prisma.userShop.findFirst({
+    where:{userId:identity.resolvedUserId,shop:{platform:"POS",isActive:true,OR:[
+      {name:{contains:"Nairobi",mode:"insensitive"}},{location:{contains:"Nairobi",mode:"insensitive"}},
+    ]}},
+    select:{shop:{select:{id:true}}},
+    orderBy:{shopId:"asc"},
+  }))?.shop;
   const receiptBreakdown = summary.receiptBreakdown.map(({ orderNumber, ...row }) => ({
     ...row,
+    nairobiAssignedBranch: assigned?.id,
     stockBlockReason: assigned ? row.stockBlockReason : undefined,
     canAllocateNairobiStock: Boolean(row.canAllocateNairobiStock &&
       (nairobiStockEnabled || assigned || isNairobiStockPilotReceipt(row.receiptKey, orderNumber))),
@@ -26,7 +33,7 @@ export async function GET(req: Request) {
       where: { receiptId: { in: receiptIds } },
       select: { receiptId: true, reviewStatus: true, reviewNote: true, shopId: true },
     });
-    const rejected = new Map(allocations.filter(a => a.reviewStatus === "REJECTED").map(a => [a.receiptId, a]));
+    const byReceipt = new Map(allocations.map(a => [a.receiptId, a]));
     const allocated = new Set(allocations.map(entry => entry.receiptId));
     const references = new Map<string, string>();
     for (const row of summary.receiptBreakdown) {
@@ -50,8 +57,16 @@ export async function GET(req: Request) {
       if (receiptId) allocated.add(receiptId);
     }
     for (const row of receiptBreakdown) {
-      const retry = rejected.get(row.receiptId);
-      if (retry) {
+      const current = byReceipt.get(row.receiptId);
+      const retry = current?.reviewStatus === "REJECTED" ? current : null;
+      const partial = current?.reviewStatus === "PARTIAL" ? current : null;
+      if (partial) {
+        row.nairobiAssignedBranch = partial.shopId;
+        row.nairobiPartial = true;
+        row.canAllocateNairobiStock = true;
+        row.nairobiStockAllocated = false;
+      } else if (retry) {
+        row.nairobiAssignedBranch = undefined;
         row.nairobiRejection = { note: retry.reviewNote || "Allocate stock again", branchId: retry.shopId };
         row.canAllocateNairobiStock = true;
         row.nairobiStockAllocated = false;
