@@ -59,8 +59,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (action === "APPROVE" || action === "REJECT") {
     if (!privileged) return NextResponse.json({ error: "Only admin can approve stock requests" }, { status: 403 });
+    if (request.buyingPrice != null && auth.role !== "ADMIN") return NextResponse.json({ error: "Only admin can review a priced restock request." }, { status: 403 });
     if (request.requestedName && auth.role !== "ADMIN") return NextResponse.json({ error: "Only admin can review a new product." }, { status: 403 });
     if (request.status === "RECEIVED") return NextResponse.json({ error: "Stock already received" }, { status: 409 });
+    const applyPrice = action === "APPROVE" && body?.applyBuyingPrice === true && request.buyingPrice != null;
+    if (applyPrice && request.status !== "PENDING") return NextResponse.json({ error: "Request already reviewed." }, { status: 409 });
     if (action === "APPROVE" && !request.productId) {
       const name = request.requestedName?.trim();
       const sku = String(body?.existingSku ?? "").trim();
@@ -80,10 +83,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const product = match ?? await tx.product.create({
           data: { name, sku: "POS-" + randomUUID().slice(0, 12).toUpperCase(), category: "pos", sellingPrice: price, isActive: true },
         });
+        if (applyPrice) await tx.product.update({ where: { id: product.id }, data: { lastBuyingPrice: request.buyingPrice } });
         return tx.branchStockRequest.update({
           where: { id: request.id, status: "PENDING", productId: null },
           data: { productId: product.id, status: "APPROVED", approvedById: actorId, approvedAt: new Date() },
         });
+      });
+      return NextResponse.json({ request: updated });
+    }
+    if (applyPrice && request.productId) {
+      const productId = request.productId;
+      const updated = await prisma.$transaction(async tx => {
+        const approved = await tx.branchStockRequest.update({
+          where: { id: request.id, status: "PENDING", productId },
+          data: { status: "APPROVED", approvedById: actorId, approvedAt: new Date() },
+        });
+        await tx.product.update({ where: { id: productId }, data: { lastBuyingPrice: request.buyingPrice } });
+        return approved;
       });
       return NextResponse.json({ request: updated });
     }

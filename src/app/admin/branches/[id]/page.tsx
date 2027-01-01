@@ -255,6 +255,7 @@ export default async function BranchWorkspacePage({
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
     requestedName: request.requestedName,
+    buyingPrice: request.buyingPrice,
     product: pendingProducts.find(
       (product) => product.id === request.productId,
     ) ?? { id: request.productId ?? "", name: request.requestedName ?? "Stock item", sku: "" },

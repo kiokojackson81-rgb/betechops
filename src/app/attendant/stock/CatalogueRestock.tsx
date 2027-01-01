@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 
 type Product = { id: string; name: string; sku: string };
-type Line = { productId?: string; name: string; sku?: string; quantity: string };
+type Line = { productId?: string; name: string; sku?: string; quantity: string; buyingPrice: string };
 const input = "min-w-0 rounded-xl border border-white/15 bg-slate-950 p-3 text-white";
 
 export default function CatalogueRestock({ branchId, inventory }: {
@@ -42,7 +42,7 @@ export default function CatalogueRestock({ branchId, inventory }: {
       setMessage("Already added. Change the quantity below.");
       return;
     }
-    setLines([...lines, { productId: product?.id, name: product?.name ?? term, sku: product?.sku, quantity: "1" }]);
+    setLines([...lines, { productId: product?.id, name: product?.name ?? term, sku: product?.sku, quantity: "1", buyingPrice: "" }]);
     setQuery(""); setMatches([]); setMessage(""); setState("ready");
   }
 
@@ -53,6 +53,7 @@ export default function CatalogueRestock({ branchId, inventory }: {
       const items = lines.map(row => ({
         ...(row.productId ? { productId: row.productId } : { requestedName: row.name }),
         quantity: Number(row.quantity),
+        ...(row.buyingPrice ? { buyingPrice: Number(row.buyingPrice) } : {}),
       }));
       const response = await fetch(endpoint, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items, note }),
@@ -98,8 +99,16 @@ export default function CatalogueRestock({ branchId, inventory }: {
         <h3 className="font-semibold">Requested items ({lines.length}/30)</h3>
         {lines.map((line, i) => <div key={line.productId ?? "new:" + line.name} className="flex flex-wrap items-center gap-3">
           <span className="min-w-0 flex-1 break-words">{line.name}<small className="block text-slate-400">{line.sku ?? "New product · admin review"}</small></span>
+          <label className="grid gap-1 text-xs text-slate-300">Quantity
           <input aria-label={"Quantity for " + line.name} type="number" required min={1} max={100000} step={1} className={input + " w-24"} value={line.quantity}
             onChange={e => setLines(lines.map((row, index) => index === i ? { ...row, quantity: e.target.value } : row))} />
+          </label>
+          <label className="grid gap-1 text-xs text-slate-300">Buying price per unit (KSh)
+            <input aria-label={"Buying price per unit (KSh) for " + line.name} type="number" inputMode="decimal"
+              min="0.01" max="10000000" step="0.01" placeholder="Optional" className={input + " w-44 text-base"}
+              value={line.buyingPrice} onChange={e => setLines(lines.map((row, index) => index === i ? { ...row, buyingPrice: e.target.value } : row))} />
+          </label>
+          {Number(line.buyingPrice) > 0 && Number(line.quantity) > 0 && <span className="text-sm text-cyan-200">Total KSh {(Number(line.buyingPrice) * Number(line.quantity)).toLocaleString("en-KE", { maximumFractionDigits: 2 })}</span>}
           <button type="button" className="text-sm text-rose-300" onClick={() => setLines(lines.filter((_, index) => index !== i))}>Remove</button>
         </div>)}
         <input className={input + " w-full"} aria-label="Delivery note" maxLength={500} placeholder="Reason or delivery note (optional)" value={note} onChange={e => setNote(e.target.value)} />

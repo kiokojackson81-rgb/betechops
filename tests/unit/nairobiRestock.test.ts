@@ -9,7 +9,7 @@ jest.mock("@/lib/resolveTargetUser", () => ({ resolveTargetUserId: async () => (
 jest.mock("@/lib/branchDelivery", () => ({ deliveryReceiver: async () => ({ userId: "ben" }) }));
 jest.mock("@/lib/prisma", () => ({ prisma: {
   userShop: { findUnique: async () => ({ id: "assigned" }) },
-  product: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn() },
+  product: { update: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn() },
   branchStockRequest: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
   $transaction: jest.fn(),
 } }));
@@ -57,4 +57,26 @@ test("matching by SKU avoids duplicate creation", async () => {
   (prisma.product.findFirst as jest.Mock).mockResolvedValue({ id: "existing" });
   expect((await PATCH(req({ action: "APPROVE", existingSku: "SKU" }), context)).status).toBe(200);
   expect(prisma.product.create).not.toHaveBeenCalled();
+});
+test("Benjamin can submit per-unit prices on catalogue and typed products", async () => {
+  const priced = items.map(item => ({ ...item, buyingPrice: 125.50 }));
+  expect((await POST(req({ items: priced }), context)).status).toBe(201);
+  for (const [index, item] of priced.entries()) {
+    expect(prisma.branchStockRequest.create).toHaveBeenNthCalledWith(index + 1, { data: expect.objectContaining(item) });
+  }
+  expect(prisma.product.update).not.toHaveBeenCalled();
+  (getActorId as jest.Mock).mockResolvedValue("other");
+  expect((await POST(req({ items: [priced[0]] }), context)).status).toBe(403);
+});
+test.each([0, -5, 1.234, 10000001])("rejects invalid buying price %s", async buyingPrice => {
+  expect((await POST(req({ items: [{ ...items[0], buyingPrice }] }), context)).status).toBe(400);
+});
+test.each(["existing", null])("only applies a stored price with explicit approval for %s", async productId => {
+  (requireRole as jest.Mock).mockResolvedValue({ ok: true, role: "ADMIN" });
+  (prisma.branchStockRequest.findFirst as jest.Mock).mockResolvedValue({ id: "r", status: "PENDING", productId, requestedName: productId ? null : "Torch", buyingPrice: 125.5 });
+  const review = { action: "APPROVE", sellingPrice: 300 };
+  await PATCH(req(review), context);
+  expect(prisma.product.update).not.toHaveBeenCalled();
+  await PATCH(req({ ...review, applyBuyingPrice: true, buyingPrice: 1 }), context);
+  expect(prisma.product.update).toHaveBeenCalledWith({ where: { id: productId ?? "new" }, data: { lastBuyingPrice: 125.5 } });
 });

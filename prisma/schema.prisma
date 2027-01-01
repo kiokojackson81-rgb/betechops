@@ -3377,6 +3377,7 @@ model BranchStockRequest {
   shopId String
   productId String?
   requestedName String?
+  buyingPrice Float?
   quantity Int
   status BranchStockRequestStatus @default(PENDING)
   requestedById String

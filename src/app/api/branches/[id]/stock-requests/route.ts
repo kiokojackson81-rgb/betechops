@@ -5,7 +5,7 @@ import { getActorId, requireRole } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 
 const requestSchema = z.object({
-  items: z.array(z.object({ productId: z.string().min(1).optional(), requestedName: z.string().trim().min(1).max(200).optional(), quantity: z.coerce.number().int().min(1).max(100000) }).refine(item => Boolean(item.productId) !== Boolean(item.requestedName))).min(1).max(30),
+  items: z.array(z.object({ productId: z.string().min(1).optional(), buyingPrice: z.number().positive().max(10000000).multipleOf(0.01).optional(), requestedName: z.string().trim().min(1).max(200).optional(), quantity: z.coerce.number().int().min(1).max(100000) }).refine(item => Boolean(item.productId) !== Boolean(item.requestedName))).min(1).max(30),
   note: z.string().trim().max(500).optional(),
 });
 
@@ -45,6 +45,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const assigned = await prisma.userShop.findUnique({ where: { userId_shopId: { userId: actorId, shopId } }, select: { id: true } });
   if (!assigned && auth.role === "ATTENDANT") return NextResponse.json({ error: "You are not assigned to this branch" }, { status: 403 });
   const receiver = await deliveryReceiver(shopId);
+  if (payload.data.items.some(item => item.buyingPrice !== undefined) && actorId !== receiver.userId) {
+    return NextResponse.json({ error: "Only Benjamin can enter Nairobi restock buying prices." }, { status: 403 });
+  }
   const manual = payload.data.items.filter(item => item.requestedName);
   if (manual.length && actorId !== receiver.userId) return NextResponse.json({ error: "Only Benjamin can suggest new Nairobi products" }, { status: 403 });
   const productIds = [...new Set(payload.data.items.flatMap(item => item.productId ? [item.productId] : []))];
@@ -62,6 +65,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   const products = await prisma.product.findMany({ where: { id: { in: productIds }, isActive: true }, select: { id: true } });
   if (products.length !== productIds.length) return NextResponse.json({ error: "One or more selected products no longer exist" }, { status: 400 });
-  const requests = await prisma.$transaction(payload.data.items.map((item) => prisma.branchStockRequest.create({ data: { shopId, productId: item.productId, requestedName: item.requestedName, quantity: item.quantity, status: "PENDING", requestedById: actorId, note: payload.data.note || "Staff restock request" } })));
+  const requests = await prisma.$transaction(payload.data.items.map((item) => prisma.branchStockRequest.create({ data: { shopId, productId: item.productId, requestedName: item.requestedName, buyingPrice: item.buyingPrice, quantity: item.quantity, status: "PENDING", requestedById: actorId, note: payload.data.note || "Staff restock request" } })));
   return NextResponse.json({ ok: true, requests }, { status: 201 });
 }
