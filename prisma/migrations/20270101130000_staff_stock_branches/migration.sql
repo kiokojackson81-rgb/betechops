@@ -3,7 +3,7 @@ DO $$
 DECLARE
   nairobi text;
   mombasa text;
-  lydia text;
+  staff_ids text[];
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM "User" WHERE "isActive" AND "role" IN ('ATTENDANT', 'SUPERVISOR')) THEN
     RETURN;
@@ -18,34 +18,27 @@ BEGIN
     RAISE EXCEPTION 'Expected separate Nairobi and Mombasa branches';
   END IF;
 
-  -- Require one identifiable Lydia with an existing Mombasa assignment.
-  SELECT u."id" INTO STRICT lydia FROM "User" u
-  WHERE u."isActive" AND u."role" IN ('ATTENDANT', 'SUPERVISOR')
-    AND (u."name" ~* '\mlydia\M' OR split_part(u."email", '@', 1) ~* '^lydia([._-]|$)')
-    AND EXISTS (
-      SELECT 1 FROM "UserShop" WHERE "userId" = u."id" AND "shopId" = mombasa
-      UNION ALL
-      SELECT 1 FROM "ShopAssignment" WHERE "userId" = u."id" AND "shopId" = mombasa
-    );
+  -- Leave ambiguous Lydia accounts untouched until the Mombasa login is confirmed.
+  SELECT array_agg("id") INTO staff_ids FROM "User"
+  WHERE "isActive" AND "role" IN ('ATTENDANT', 'SUPERVISOR')
+    AND NOT (coalesce("name",'') ~* '\mlydia\M' OR split_part(coalesce("email",''), '@', 1) ~* '^lydia([._-]|$)');
+  IF NOT EXISTS (
+    SELECT 1 FROM "User" WHERE "id" = ANY(staff_ids) AND lower("email") = 'benjamin@betech.co.ke'
+  ) THEN
+    RAISE NOTICE 'No active Benjamin account in this environment';
+  END IF;
+
   INSERT INTO "UserShop" ("id", "userId", "shopId", "roleAtShop")
-  SELECT gen_random_uuid()::text, "id", CASE WHEN "id" = lydia THEN mombasa ELSE nairobi END,
-         'ATTENDANT'
-  FROM "User" WHERE "isActive" AND "role" IN ('ATTENDANT', 'SUPERVISOR')
+  SELECT gen_random_uuid()::text, "id", nairobi, 'ATTENDANT'
+  FROM "User" WHERE "id" = ANY(staff_ids)
   ON CONFLICT ("userId", "shopId") DO NOTHING;
 
-  DELETE FROM "UserShop" a USING "User" u
-  WHERE a."userId" = u."id" AND u."isActive" AND u."role" IN ('ATTENDANT', 'SUPERVISOR')
-    AND a."shopId" = CASE WHEN u."id" = lydia THEN nairobi ELSE mombasa END;
-
-  DELETE FROM "ShopAssignment" a USING "User" u
-  WHERE a."userId" = u."id" AND u."isActive" AND u."role" IN ('ATTENDANT', 'SUPERVISOR')
-    AND a."shopId" = CASE WHEN u."id" = lydia THEN nairobi ELSE mombasa END;
+  DELETE FROM "UserShop" WHERE "userId" = ANY(staff_ids) AND "shopId" = mombasa;
+  DELETE FROM "ShopAssignment" WHERE "userId" = ANY(staff_ids) AND "shopId" = mombasa;
   IF EXISTS (
-    SELECT 1 FROM "User" u
-    WHERE u."isActive" AND u."role" IN ('ATTENDANT', 'SUPERVISOR')
+    SELECT 1 FROM "User" u WHERE u."id" = ANY(staff_ids)
       AND NOT EXISTS (
-        SELECT 1 FROM "UserShop" a WHERE a."userId" = u."id"
-        AND a."shopId" = CASE WHEN u."id" = lydia THEN mombasa ELSE nairobi END
+        SELECT 1 FROM "UserShop" a WHERE a."userId" = u."id" AND a."shopId" = nairobi
       )
   ) THEN
     RAISE EXCEPTION 'Incomplete branch assignments';
