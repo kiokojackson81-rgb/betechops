@@ -23,6 +23,13 @@ export async function PATCH(
   const { id: shopId, receiptId } = await params;
   if (!actorId) return NextResponse.json({ error: "Unable to identify reviewer" }, { status: 401 });
 
+  if (data.data.action === "ALLOCATED_FROM_NAIROBI") {
+    const branch = await prisma.shop.findUnique({ where: { id: shopId }, select: { name: true, location: true } });
+    if (!branch || /nairobi/i.test(`${branch.name} ${branch.location || ""}`)) {
+      return NextResponse.json({ error: "Nairobi receipts cannot be marked as allocated from Nairobi without deducting stock." }, { status: 400 });
+    }
+  }
+
   const receipt = await prisma.receipt.findFirst({
     where: { id: receiptId, order: { shopId } },
     select: { id: true, issuedById: true, data: true, order: { select: { attendantId: true } } },

@@ -354,7 +354,7 @@ export default async function BranchWorkspacePage({
           <p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-3 text-rose-200"><strong>{reconciliation.review}</strong> receipts have a quantity or item mismatch</p>
         </div>
         {approvedLossSummary.units > 0 ? <p className="mt-3 text-sm text-rose-200">Approved loss, damage, exchange and fault requests have removed <strong>{approvedLossSummary.units}</strong> units at an estimated cost of <strong>KES {approvedLossSummary.value.toLocaleString()}</strong>. This is separated from sales margin for review.</p> : null}
-        <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} />
+        <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} allowNairobiAllocation={!/nairobi/i.test(`${branch.name} ${branch.location || ""}`)} />
       </section>
       {role === "ADMIN" && /mombasa/i.test(`${branch.name} ${branch.location || ""}`) ? <TransferToNairobi branchId={branch.id} stock={inventory} /> : null}
       {process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true" && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
