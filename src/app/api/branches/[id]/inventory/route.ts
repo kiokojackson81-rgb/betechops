@@ -1,3 +1,4 @@
+import { deliveryReceiver } from "@/lib/branchDelivery";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
@@ -63,13 +64,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // confirms physical receipt. This prevents unverified deliveries from
     // inflating the balance.
     if (isPrivileged && parsed.data.type === "RECEIVE" && parsed.data.setQuantity === undefined) {
-      const receiver = await prisma.userShop.findFirst({
+      const policy = await deliveryReceiver(id);
+      const receiver = policy.restricted ? policy : await prisma.userShop.findFirst({
         where: { shopId: id, roleAtShop: "ATTENDANT", user: { isActive: true } },
         select: { userId: true },
       });
-      if (!receiver) {
+      if (!receiver?.userId) {
         return NextResponse.json(
-          { error: "Assign an active branch attendant before sending stock for acceptance." },
+          { error: policy.restricted ? "Assign Benjamin to Nairobi before sending stock." : "Assign an active branch attendant before sending stock for acceptance." },
           { status: 400 },
         );
       }

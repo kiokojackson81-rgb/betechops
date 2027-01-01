@@ -1,3 +1,4 @@
+import { deliveryReceiver, visibleStockRequests } from "@/lib/branchDelivery";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
@@ -14,7 +15,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id: shopId } = await params;
   const actorId = await getActorId();
   const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
-  const requests = await prisma.branchStockRequest.findMany({ where: { shopId, ...(privileged ? {} : { requestedById: actorId ?? "" }) }, orderBy: { createdAt: "desc" }, take: 100 });
+  const receiver = await deliveryReceiver(shopId);
+  const requests = await visibleStockRequests(shopId, actorId ?? "", privileged, Boolean(actorId && actorId === receiver.userId));
   return NextResponse.json({ requests });
 }
 

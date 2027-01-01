@@ -1,3 +1,4 @@
+import { deliveryAccess } from "@/lib/branchDelivery";
 import { NextResponse } from "next/server";
 import { getActorId, requireRole } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -17,7 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: "Only deliveries awaiting approval or acceptance can be deleted" }, { status: 400 });
     }
     await prisma.$transaction(async (tx) => {
-      await tx.branchStockRequest.delete({ where: { id: request.id } });
+      await tx.branchStockRequest.delete({ where: { id: request.id, status: request.status } });
       await tx.actionLog.create({
         data: {
           actorId,
@@ -47,7 +48,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: "Enter a whole delivery quantity between 1 and 100,000" }, { status: 400 });
     }
     const updated = await prisma.branchStockRequest.update({
-      where: { id: request.id },
+      where: { id: request.id, status: request.status },
       data: {
         quantity,
         note: `${request.note || "Admin stock entry"}${request.note ? " · " : ""}Admin corrected pending delivery quantity from ${request.quantity} to ${quantity}`,
@@ -57,22 +58,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (action === "APPROVE" || action === "REJECT") {
     if (!privileged) return NextResponse.json({ error: "Only admin can approve stock requests" }, { status: 403 });
+    if (request.status === "RECEIVED") return NextResponse.json({ error: "Stock already received" }, { status: 409 });
     const status = action === "APPROVE" ? "APPROVED" : "REJECTED";
-    const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status, approvedById: actorId, approvedAt: new Date() } }); return NextResponse.json({ request: updated });
+    const updated = await prisma.branchStockRequest.update({ where: { id: request.id, status: request.status }, data: { status, approvedById: actorId, approvedAt: new Date() } }); return NextResponse.json({ request: updated });
+  }
+  let receiver = false;
+  if (action === "CONFIRM_RECEIVED" || action === "DISPUTE") {
+    const access = await deliveryAccess(shopId, actorId, identity.actorId);
+    if (!access.allowed) return NextResponse.json({ error: "Only Benjamin can receive or dispute Nairobi stock from his own account." }, { status: 403 });
+    receiver = access.restricted;
   }
   if (action === "CONFIRM_RECEIVED") {
     if (request.status !== "APPROVED") return NextResponse.json({ error: "Only approved stock can be received" }, { status: 400 });
-    if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only the requesting staff member can confirm receipt" }, { status: 403 });
-    const updated = await prisma.$transaction(async tx => { await recordBranchStockMovement(tx, { shopId, productId: request.productId, quantityDelta: request.quantity, type: "RECEIVE", actorId, reference: `STOCK-REQUEST:${request.id}`, note: `Confirmed stock request ${request.id}` }); return tx.branchStockRequest.update({ where: { id: request.id }, data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() } }); }); return NextResponse.json({ request: updated });
+    if (!receiver && !privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only the requesting staff member can confirm receipt" }, { status: 403 });
+    const updated = await prisma.$transaction(async tx => { await recordBranchStockMovement(tx, { shopId, productId: request.productId, quantityDelta: request.quantity, type: "RECEIVE", actorId, reference: `STOCK-REQUEST:${request.id}`, note: `Confirmed stock request ${request.id}` }); return tx.branchStockRequest.update({ where: { id: request.id, status: "APPROVED", quantity: request.quantity }, data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() } }); }); return NextResponse.json({ request: updated });
   }
   if (action === "DISPUTE") {
     if (request.status !== "APPROVED") return NextResponse.json({ error: "Only pending delivery confirmations can be disputed" }, { status: 400 });
-    if (!privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only assigned branch staff can dispute this stock entry" }, { status: 403 });
+    if (!receiver && !privileged && request.requestedById !== actorId) return NextResponse.json({ error: "Only assigned branch staff can dispute this stock entry" }, { status: 403 });
     const reason = String(body?.reason || "").trim();
     if (!reason) return NextResponse.json({ error: "Enter a reason for disputing this stock entry" }, { status: 400 });
     const disputedQuantity = Number(body?.disputedQuantity);
     if (!Number.isInteger(disputedQuantity) || disputedQuantity < 1 || disputedQuantity > request.quantity) return NextResponse.json({ error: `Disputed quantity must be between 1 and ${request.quantity}` }, { status: 400 });
-    const updated = await prisma.branchStockRequest.update({ where: { id: request.id }, data: { status: "REJECTED", receivedById: actorId, receivedAt: new Date(), note: `${request.note || ""}${request.note ? " · " : ""}Staff dispute: ${reason}` } });
+    const updated = await prisma.branchStockRequest.update({ where: { id: request.id, status: "APPROVED" }, data: { status: "REJECTED", receivedById: actorId, receivedAt: new Date(), note: `${request.note || ""}${request.note ? " · " : ""}Staff dispute: ${reason}` } });
     return NextResponse.json({ request: updated });
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });

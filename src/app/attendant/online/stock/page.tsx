@@ -1,3 +1,4 @@
+import { deliveryAccess, visibleStockRequests } from "@/lib/branchDelivery";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -22,9 +23,10 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const isPrivileged = user.role === "ADMIN" || user.role === "SUPERVISOR";
   const assigned = isPrivileged || Boolean(await prisma.userShop.findUnique({ where: { userId_shopId: { userId, shopId: branch.id } }, select: { id: true } }));
   if (!assigned) redirect("/attendant/online");
+  const access = await deliveryAccess(branch.id, userId, session?.user?.id);
   const [inventory, requests, allocated, unexplainedLosses, movements, deductionRequests, receiptStockReviews, cancelledReceipts, recentTransfers, nairobiAllocatedReceipts] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId: branch.id }, include: { product: { select: { id: true, name: true, sku: true, sellingPrice: true } } }, orderBy: { product: { name: "asc" } } }),
-    prisma.branchStockRequest.findMany({ where: { shopId: branch.id, ...(isPrivileged ? {} : { requestedById: userId }) }, orderBy: { createdAt: "desc" }, take: 100 }),
+    visibleStockRequests(branch.id, userId, isPrivileged, access.restricted && access.allowed),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } }, select: { reference: true }, distinct: ["reference"] }),
     prisma.branchStockMovement.count({ where: { shopId: branch.id, type: "ADJUSTMENT", quantityDelta: { lt: 0 }, OR: [{ note: null }, { note: "" }] } }),
     prisma.branchStockMovement.findMany({ where: { shopId: branch.id }, include: { product: { select: { name: true, sku: true } } }, orderBy: { createdAt: "desc" }, take: 50 }),
@@ -137,5 +139,5 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
   const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED" || row.status === "REJECTED").map(row => row.productId) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });
   const transferNotices = recentTransfers.map((movement) => ({ id: movement.id, reference: movement.reference || "", productName: movement.product.name, quantity: Math.abs(movement.quantityDelta), transferredAt: movement.createdAt.toISOString(), note: movement.note }));
-  return <><StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} nairobiAllocationNotices={nairobiAllocationNotices} transferNotices={transferNotices} canManage={isPrivileged} unexplainedLosses={unexplainedLosses} movements={movements} />{process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true" && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) && (isPrivileged || isBenjaminSupervisorEmail(user.email)) ? <NairobiAllocationReview branchId={branch.id} /> : null}</>;
+  return <><StockManagementClient branch={branch} inventory={inventory} products={products} pendingProducts={pendingProducts} receipts={receipts} requests={requests} deductionRequests={deductionRequests} receiptStockReviews={pendingReceiptStockReviews} cancellationNotices={cancellationNotices} nairobiAllocationNotices={nairobiAllocationNotices} transferNotices={transferNotices} canReceive={access.allowed} unexplainedLosses={unexplainedLosses} movements={movements} />{process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true" && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) && (isPrivileged || isBenjaminSupervisorEmail(user.email)) ? <NairobiAllocationReview branchId={branch.id} /> : null}</>;
 }

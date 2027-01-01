@@ -1,3 +1,4 @@
+import { deliveryAccess } from "@/lib/branchDelivery";
 import { NextResponse } from "next/server";
 import { getActorId, requireRole } from "@/lib/api";
 import { recordBranchStockMovement } from "@/lib/branchInventory";
@@ -21,7 +22,9 @@ export async function POST(
     return NextResponse.json({ error: "Could not identify the staff member" }, { status: 401 });
   }
 
-  const privileged = auth.role === "ADMIN" || auth.role === "SUPERVISOR";
+  const access = await deliveryAccess(shopId, actorId, identity.actorId);
+  if (!access.allowed) return NextResponse.json({ error: "Only Benjamin can receive or dispute Nairobi stock from his own account." }, { status: 403 });
+  const privileged = access.restricted || auth.role === "ADMIN" || auth.role === "SUPERVISOR";
   const requests = await prisma.branchStockRequest.findMany({
     where: {
       shopId,
@@ -46,7 +49,7 @@ export async function POST(
         note: `Confirmed with bulk stock acceptance for request ${request.id}`,
       });
       await tx.branchStockRequest.update({
-        where: { id: request.id },
+        where: { id: request.id, status: "APPROVED", quantity: request.quantity },
         data: { status: "RECEIVED", receivedById: actorId, receivedAt: new Date() },
       });
     }

@@ -46,7 +46,7 @@ type Props = {
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
   transferNotices: Array<{ id: string; reference: string; productName: string; quantity: number; transferredAt: string; note: string | null }>;
-  canManage: boolean;
+  canReceive: boolean;
   unexplainedLosses: number;
   movements: Movement[];
 };
@@ -62,7 +62,7 @@ export default function StockManagementClient({
   cancellationNotices,
   nairobiAllocationNotices,
   transferNotices,
-  canManage,
+  canReceive,
   unexplainedLosses,
   movements,
 }: Props) {
@@ -559,7 +559,7 @@ export default function StockManagementClient({
         </div>
       </section> : null}
       {activeSection === "available" ? <>
-      <section className="rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-5">
+      {canReceive ? <section className="rounded-3xl border border-cyan-400/20 bg-slate-900/70 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold">Products waiting acceptance</h2>
@@ -685,7 +685,7 @@ export default function StockManagementClient({
             </p>
           )}
         </div>
-      </section>
+      </section> : <p className="text-sm text-slate-400">Benjamin confirms incoming Nairobi stock from his own account.</p>}
       {requests.some(
         (r) => r.status === "REJECTED" && r.note?.includes("Staff dispute:"),
       ) ? (
