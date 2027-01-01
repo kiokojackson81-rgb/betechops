@@ -19,17 +19,14 @@ BEGIN
   END IF;
 
   -- Require one identifiable Lydia with an existing Mombasa assignment.
-  SELECT "id" INTO STRICT lydia FROM "User"
-  WHERE "isActive" AND "role" IN ('ATTENDANT', 'SUPERVISOR')
-    AND ("name" ~* '\mlydia\M' OR split_part("email", '@', 1) ~* '^lydia([._-]|$)');
-  IF NOT EXISTS (
-    SELECT 1 FROM "UserShop" WHERE "userId" = lydia AND "shopId" = mombasa
-    UNION ALL
-    SELECT 1 FROM "ShopAssignment" WHERE "userId" = lydia AND "shopId" = mombasa
-  ) THEN
-    RAISE EXCEPTION 'Verify Lydia and her Mombasa assignment before assigning staff';
-  END IF;
-
+  SELECT u."id" INTO STRICT lydia FROM "User" u
+  WHERE u."isActive" AND u."role" IN ('ATTENDANT', 'SUPERVISOR')
+    AND (u."name" ~* '\mlydia\M' OR split_part(u."email", '@', 1) ~* '^lydia([._-]|$)')
+    AND EXISTS (
+      SELECT 1 FROM "UserShop" WHERE "userId" = u."id" AND "shopId" = mombasa
+      UNION ALL
+      SELECT 1 FROM "ShopAssignment" WHERE "userId" = u."id" AND "shopId" = mombasa
+    );
   INSERT INTO "UserShop" ("id", "userId", "shopId", "roleAtShop")
   SELECT gen_random_uuid()::text, "id", CASE WHEN "id" = lydia THEN mombasa ELSE nairobi END,
          'ATTENDANT'

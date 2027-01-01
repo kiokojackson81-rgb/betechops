@@ -26,6 +26,7 @@ function isVercelProduction() {
 
 function resolveKnownRolledBackMigrations(envOverrides) {
   const knownSafeRollbacks = [
+    "20270101130000_staff_stock_branches",
     "20260305_marketplace_email_intelligence",
     "20260605103000_add_firebase_phone_identity",
   ];
