@@ -12,6 +12,15 @@ export type NairobiAllocationLine = {
   note?: string | null;
 };
 
+export function normalizeReceiptReference(value: unknown): string {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export function isNairobiStockPilotReceipt(receiptNumber: unknown, orderNumber?: unknown): boolean {
+  const pilot = normalizeReceiptReference(process.env.NAIROBI_STOCK_PILOT_RECEIPT);
+  return Boolean(pilot && (pilot === normalizeReceiptReference(receiptNumber) || pilot === normalizeReceiptReference(orderNumber)));
+}
+
 export function validateNairobiAllocation(receiptLines: NairobiReceiptLine[], allocations: NairobiAllocationLine[]) {
   const receiptQuantities = new Map<string, number>();
   for (const line of receiptLines) {

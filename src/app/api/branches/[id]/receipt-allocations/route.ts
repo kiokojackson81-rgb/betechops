@@ -89,6 +89,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // printed receipt and requires administrator acceptance when it differs.
   try {
     await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receipt.id} FOR UPDATE`;
+      const currentReceipt = await tx.receipt.findFirst({ where: { id: receipt.id, order: { status: { not: "CANCELED" } } }, select: { id: true } });
+      if (!currentReceipt) throw new Error("This receipt is no longer available for allocation.");
+      const nairobiAllocation = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: receipt.id }, select: { id: true } });
+      if (nairobiAllocation) throw new Error("This receipt already has a Nairobi stock allocation.");
       const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}`, quantityDelta: { lt: 0 } }, select: { id: true } });
       if (alreadyAllocated && !correctionReview) throw new Error("This receipt has already been allocated to branch stock.");
       const stockRows = await tx.branchInventory.findMany({

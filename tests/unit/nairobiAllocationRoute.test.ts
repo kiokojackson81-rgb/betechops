@@ -1,10 +1,10 @@
-import { POST } from "@/app/api/branches/[id]/nairobi-allocations/route";
+import { GET, POST } from "@/app/api/branches/[id]/nairobi-allocations/route";
 import { prisma } from "@/lib/prisma";
 
 jest.mock("@/lib/api", () => ({ requireRole: jest.fn().mockResolvedValue({ ok: true, role: "ATTENDANT" }) }));
 jest.mock("@/lib/resolveTargetUser", () => ({ resolveTargetUserId: jest.fn().mockResolvedValue({ actorId: "staff", resolvedUserId: "staff" }) }));
 jest.mock("@/lib/prisma", () => ({ prisma: {
-  shop: { findFirst: jest.fn() }, userShop: { findUnique: jest.fn() }, $transaction: jest.fn(),
+  shop: { findFirst: jest.fn() }, userShop: { findUnique: jest.fn() }, receipt: { findFirst: jest.fn() }, branchInventory: { findMany: jest.fn() }, nairobiReceiptStockAllocation: { findUnique: jest.fn() }, branchStockMovement: { findFirst: jest.fn() }, $transaction: jest.fn(),
 } }));
 
 const tx = {
@@ -21,6 +21,7 @@ const request = () => new Request("http://localhost/api/branches/nairobi/nairobi
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.NAIROBI_STOCK_ALLOCATION_ENABLED = "true";
+  delete process.env.NAIROBI_STOCK_PILOT_RECEIPT;
   (prisma.shop.findFirst as jest.Mock).mockResolvedValue({ name: "Nairobi", location: null });
   (prisma.userShop.findUnique as jest.Mock).mockResolvedValue({ id: "assignment" });
   (prisma.$transaction as jest.Mock).mockImplementation((fn) => fn(tx));
@@ -30,7 +31,7 @@ beforeEach(() => {
   tx.branchInventory.updateMany.mockResolvedValue({ count: 1 });
   tx.nairobiReceiptStockAllocation.create.mockResolvedValue({ id: "allocation", reviewStatus: "PENDING" });
 });
-afterAll(() => { delete process.env.NAIROBI_STOCK_ALLOCATION_ENABLED; });
+afterAll(() => { delete process.env.NAIROBI_STOCK_ALLOCATION_ENABLED; delete process.env.NAIROBI_STOCK_PILOT_RECEIPT; });
 
 test("saves the deduction and allocation under the same transaction", async () => {
   const response = await POST(request(), { params: Promise.resolve({ id: "nairobi" }) });
@@ -61,4 +62,34 @@ test("keeps the unfinished feature disabled unless explicitly enabled", async ()
   const response = await POST(request(), { params: Promise.resolve({ id: "nairobi" }) });
   expect(response.status).toBe(503);
   expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+
+test("scopes the receipt lookup to the staff member and the Nairobi or main shop", async () => {
+  (prisma.receipt.findFirst as jest.Mock).mockResolvedValue(null);
+  const response = await GET(new Request("http://localhost/api/branches/nairobi/nairobi-allocations?receiptId=r1"), { params: Promise.resolve({ id: "nairobi" }) });
+  expect(response.status).toBe(404);
+  expect(prisma.receipt.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+    id: "r1", OR: [{ issuedById: "staff" }, { order: { attendantId: "staff" } }],
+    order: { status: { not: "CANCELED" }, OR: [{ shopId: "nairobi" }, { shop: { platform: { not: "POS" } } }] },
+  }) }));
+  expect(prisma.branchInventory.findMany).not.toHaveBeenCalled();
+});
+
+test("pilot allows only the configured receipt", async () => {
+  delete process.env.NAIROBI_STOCK_ALLOCATION_ENABLED;
+  process.env.NAIROBI_STOCK_PILOT_RECEIPT = "OTHER";
+  const response = await POST(request(), { params: Promise.resolve({ id: "nairobi" }) });
+  expect(response.status).toBe(409);
+  expect(tx.branchInventory.updateMany).not.toHaveBeenCalled();
+  process.env.NAIROBI_STOCK_PILOT_RECEIPT = "R-1";
+  const allowed = await POST(request(), { params: Promise.resolve({ id: "nairobi" }) });
+  expect(allowed.status).toBe(201);
+});
+
+test("records damage separately from sale stock so cancellation cannot return damaged units", async () => {
+  const req = new Request("http://localhost/api/branches/nairobi/nairobi-allocations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ receiptId: "r1", lines: [{ receiptLineId: "line1", source: "DAMAGED", productId: "p1", quantity: 1, note: "Cracked" }] }) });
+  const response = await POST(req, { params: Promise.resolve({ id: "nairobi" }) });
+  expect(response.status).toBe(201);
+  expect(tx.branchStockMovement.create).toHaveBeenCalledTimes(1);
+  expect(tx.branchStockMovement.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: "ADJUSTMENT", reference: "NAIROBI-DAMAGE:r1", quantityDelta: -1 }) });
 });

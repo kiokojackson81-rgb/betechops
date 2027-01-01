@@ -120,6 +120,9 @@ export async function POST(request: NextRequest, context: ParamsContext) {
     : null;
 
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receipt.id} FOR UPDATE`;
+    const currentOrder = await tx.order.findUnique({ where: { id: receipt.order!.id }, select: { status: true } });
+    if (!currentOrder || currentOrder.status === "CANCELED") throw new Error("This order is already cancelled.");
     await cleanupMarketingReceipts(tx, receipt.order!.orderNumber, receipt.id);
     await cleanupSupportReceipts(tx, receipt.order!.orderNumber, receipt.id);
     const itemIds = receipt.order!.items.map((item) => item.id);
@@ -189,14 +192,15 @@ export async function POST(request: NextRequest, context: ParamsContext) {
     // audit trail explicit and prevents a duplicate reversal.
     const kitAllocations = await tx.branchStockMovement.findMany({
       where: {
-        reference: `KIT-RECEIPT:${receipt.id}`,
+        reference: { in: [`KIT-RECEIPT:${receipt.id}`, `NAIROBI-RECEIPT:${receipt.id}`] },
         type: "SALE",
         quantityDelta: { lt: 0 },
       },
-      select: { id: true, shopId: true, productId: true, quantityDelta: true },
+      select: { id: true, shopId: true, productId: true, quantityDelta: true, reference: true },
     });
     for (const allocation of kitAllocations) {
-      const reversalReference = `KIT-RECEIPT-CANCEL:${receipt.id}:${allocation.id}`;
+      const prefix = allocation.reference?.startsWith("NAIROBI-") ? "NAIROBI" : "KIT";
+      const reversalReference = `${prefix}-RECEIPT-CANCEL:${receipt.id}:${allocation.id}`;
       const alreadyReturned = await tx.branchStockMovement.findFirst({
         where: { shopId: allocation.shopId, reference: reversalReference },
         select: { id: true },

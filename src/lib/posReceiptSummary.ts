@@ -46,6 +46,7 @@ type PosReceiptRow = {
     attendantId?: string | null;
     paymentStatus?: string | null;
     status?: string | null;
+    shop?: { platform: string; name: string; location: string | null } | null;
     items?: OrderItemCandidate[];
   } | null;
 };
@@ -73,6 +74,8 @@ export type ReceiptSalesBreakdown = {
   profit: number; buyingTotal?: number; itemCount: number; paymentMethod: string; paymentStatus: string;
   reason: string; eligible: boolean; commission?: number;
   carriedForward?: boolean;
+  canAllocateNairobiStock?: boolean;
+  nairobiStockAllocated?: boolean;
 };
 
 const toNumber = (value: unknown): number => {
@@ -271,6 +274,7 @@ export async function summarizePosReceiptsForPeriod(period: {
             attendantId: true,
             paymentStatus: true,
             status: true,
+            shop: { select: { platform: true, name: true, location: true } },
             items: {
               select: {
                 productId: true,
@@ -647,7 +651,8 @@ export async function summarizePosReceiptsForPeriod(period: {
       customerName: receipt.order?.customerName || "", source: "POS", docType: receipt.docType || "RECEIPT",
       salesDate: date, createdAt: created, sales, eligibleSales: eligible ? sales : 0, profit, buyingTotal: eligible ? sales - profit - getPodDeliveryFee(receipt.data) - (Number((receipt.data as any)?.agentSale?.commissionAmount) || 0) : 0, itemCount: countItems(receipt),
       paymentMethod: normalizePaymentMethod(receipt.data?.paymentMethod ?? receipt.totals?.paymentMethod) || "MPESA",
-      paymentStatus: receipt.order?.paymentStatus || "", reason, eligible, carriedForward: createdBeforePeriod && (pendingCarryForward || isDateInRange(date, period.start, period.end)) && Boolean(flow?.isProject || isDeliveryReceipt(receipt)) });
+      paymentStatus: receipt.order?.paymentStatus || "", reason, eligible, carriedForward: createdBeforePeriod && (pendingCarryForward || isDateInRange(date, period.start, period.end)) && Boolean(flow?.isProject || isDeliveryReceipt(receipt)),
+      canAllocateNairobiStock: !isReceiptCancelledForSales(receipt) && Boolean(receipt.order?.shop && (receipt.order.shop.platform !== "POS" || /nairobi/i.test(`${receipt.order.shop.name} ${receipt.order.shop.location || ""}`))) });
   }
   return {
     recordedSales: receiptBreakdown.filter(row => row.reason !== "Cancelled").reduce((sum, row) => sum + row.sales, 0),

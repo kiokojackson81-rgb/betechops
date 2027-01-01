@@ -380,6 +380,7 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.receipt.findUnique({
         where: { id },
         include: { order: { include: { items: true, layawayPlan: true } } },
@@ -389,6 +390,7 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
       // truth for the stock ledger. Editing its items would otherwise create a
       // receipt/stock mismatch that could hide a loss. Admins can cancel and
       // reissue the receipt instead; cancellation reverses the linked movement.
+      const nairobiAllocation = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: existing.id }, select: { id: true } });
       const allocatedStock = await tx.branchStockMovement.findFirst({
         where: {
           shopId: existing.order.shopId,
@@ -396,7 +398,7 @@ export async function PATCH(req: NextRequest, context: ParamsContext) {
         },
         select: { id: true },
       });
-      if (allocatedStock) {
+      if (allocatedStock || nairobiAllocation) {
         throw new Error("This receipt has approved stock deductions and cannot be edited. Cancel it to return the stock, then create a corrected receipt.");
       }
       const dataAttendantId =
