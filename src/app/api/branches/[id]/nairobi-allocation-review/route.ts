@@ -4,9 +4,9 @@ import { requireRoleOrBenjamin } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 
 async function access(shopId: string) {
-  if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true") return { ok: false as const, res: NextResponse.json({ error: "Nairobi stock allocation is not enabled yet." }, { status: 503 }) };
   const auth = await requireRoleOrBenjamin(["ADMIN", "SUPERVISOR"]);
   if (!auth.ok) return auth;
+  if (auth.role !== "ADMIN" && process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true") return { ok: false as const, res: NextResponse.json({ error: "Admin review required" }, { status: 403 }) };
   const actorId = (auth.session?.user as { id?: string } | undefined)?.id;
   if (!actorId) return { ok: false as const, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   const shop = await prisma.shop.findFirst({ where: { id: shopId, platform: "POS", isActive: true }, select: { name: true, location: true } });

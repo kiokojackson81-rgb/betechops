@@ -55,10 +55,13 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     },
     orderBy: { generatedAt: "desc" }, take: 100,
   });
+  const submitted = new Set((await prisma.nairobiReceiptStockAllocation.findMany({
+    where: { shopId: shopId, receiptId: { in: receipts.map(r => r.id) } }, select: { receiptId: true },
+  })).map(entry => entry.receiptId));
   const stock = await prisma.branchInventory.findMany({
     where: { shopId, quantity: { gt: 0 } }, include: { product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } },
   });
-  return NextResponse.json({ receipts: receipts.filter(r => !stockDeductionBlock(r)).map(r => ({ ...r, data: undefined })), products: stock.map(row => ({ ...row.product, available: row.quantity })) });
+  return NextResponse.json({ receipts: receipts.filter(r => !submitted.has(r.id) && !stockDeductionBlock(r)).map(r => ({ ...r, data: undefined })), products: stock.map(row => ({ ...row.product, available: row.quantity })) });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -128,6 +128,9 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
       },
     }, orderBy: { generatedAt: "desc" }, take: 100,
   });
+  const submitted = new Set((await prisma.nairobiReceiptStockAllocation.findMany({
+    where: { shopId: branch.id, receiptId: { in: receiptCandidates.map(r => r.id) } }, select: { receiptId: true },
+  })).map(entry => entry.receiptId));
   const receipts = receiptCandidates.filter((receipt) => {
     const data = receipt.data && typeof receipt.data === "object" && !Array.isArray(receipt.data)
       ? receipt.data as Record<string, unknown>
@@ -135,7 +138,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     const resolution = data.branchStockResolution && typeof data.branchStockResolution === "object" && !Array.isArray(data.branchStockResolution)
       ? data.branchStockResolution as Record<string, unknown>
       : {};
-    return resolution.source !== "NAIROBI" && !stockDeductionBlock(receipt);
+    return !submitted.has(receipt.id) && resolution.source !== "NAIROBI" && !stockDeductionBlock(receipt);
   });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
   const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED" || row.status === "REJECTED").flatMap(row => row.productId ? [row.productId] : []) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });

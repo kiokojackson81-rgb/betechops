@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 jest.mock("@/lib/api", () => ({ requireRole: jest.fn().mockResolvedValue({ ok: true, role: "ATTENDANT" }) }));
 jest.mock("@/lib/resolveTargetUser", () => ({ resolveTargetUserId: jest.fn().mockResolvedValue({ actorId: "staff", resolvedUserId: "staff" }) }));
 jest.mock("@/lib/prisma", () => ({ prisma: {
-  shop: { findFirst: jest.fn() }, userShop: { findUnique: jest.fn() }, receipt: { findFirst: jest.fn() }, branchInventory: { findMany: jest.fn() }, nairobiReceiptStockAllocation: { findUnique: jest.fn() }, branchStockMovement: { findFirst: jest.fn() }, $transaction: jest.fn(),
+  shop: { findFirst: jest.fn() }, userShop: { findFirst: jest.fn(), findUnique: jest.fn() }, receipt: { findFirst: jest.fn() }, branchInventory: { findMany: jest.fn() }, nairobiReceiptStockAllocation: { findUnique: jest.fn() }, branchStockMovement: { findFirst: jest.fn() }, $transaction: jest.fn(),
 } }));
 
 const tx = {
@@ -100,4 +100,15 @@ test("checks SpeedAF completion under the receipt lock before writing stock", as
   expect(res.status).toBe(409);
   expect(tx.branchInventory.updateMany).not.toHaveBeenCalled();
   expect(tx.branchStockMovement.create).not.toHaveBeenCalled();
+});
+
+test("assigned Benjamin can deduct his eligible receipt outside the pilot", async () => {
+  delete process.env.NAIROBI_STOCK_ALLOCATION_ENABLED;
+  process.env.NAIROBI_STOCK_PILOT_RECEIPT = "OTHER";
+  (prisma.userShop.findFirst as jest.Mock).mockResolvedValueOnce({ shop: { id: "nairobi" } });
+  const response = await POST(request(), { params: Promise.resolve({ id: "nairobi" }) });
+  expect(response.status).toBe(201);
+  expect(tx.receipt.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+    OR: [{ issuedById: "staff" }, { order: { attendantId: "staff" } }],
+  }) }));
 });

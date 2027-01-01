@@ -75,6 +75,8 @@ export type ReceiptSalesBreakdown = {
   profit: number; buyingTotal?: number; itemCount: number; paymentMethod: string; paymentStatus: string;
   reason: string; eligible: boolean; commission?: number;
   carriedForward?: boolean;
+  orderNumber?: string | null;
+  stockBlockReason?: string | null;
   canAllocateNairobiStock?: boolean;
   nairobiStockAllocated?: boolean;
 };
@@ -648,11 +650,12 @@ export async function summarizePosReceiptsForPeriod(period: {
       deliveredUnpaidPodProfit += calculatedProfit;
       deliveredUnpaidPodCount += 1;
     }
-    receiptBreakdown.push({ receiptId: receipt.id, receiptKey: receipt.receiptNumber || receipt.order?.orderNumber || receipt.id,
+    receiptBreakdown.push({ orderNumber: receipt.order?.orderNumber, receiptId: receipt.id, receiptKey: receipt.receiptNumber || receipt.order?.orderNumber || receipt.id,
       customerName: receipt.order?.customerName || "", source: "POS", docType: receipt.docType || "RECEIPT",
       salesDate: date, createdAt: created, sales, eligibleSales: eligible ? sales : 0, profit, buyingTotal: eligible ? sales - profit - getPodDeliveryFee(receipt.data) - (Number((receipt.data as any)?.agentSale?.commissionAmount) || 0) : 0, itemCount: countItems(receipt),
       paymentMethod: normalizePaymentMethod(receipt.data?.paymentMethod ?? receipt.totals?.paymentMethod) || "MPESA",
       paymentStatus: receipt.order?.paymentStatus || "", reason, eligible, carriedForward: createdBeforePeriod && (pendingCarryForward || isDateInRange(date, period.start, period.end)) && Boolean(flow?.isProject || isDeliveryReceipt(receipt)),
+      stockBlockReason: stockDeductionBlock(receipt),
       canAllocateNairobiStock: !stockDeductionBlock(receipt) && Boolean(receipt.order?.shop && (receipt.order.shop.platform !== "POS" || /nairobi/i.test(`${receipt.order.shop.name} ${receipt.order.shop.location || ""}`))) });
   }
   return {

@@ -1,3 +1,4 @@
+import { benjaminNairobiBranch } from "@/lib/nairobiReceiptAccess";
 import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -29,12 +30,16 @@ async function gate(req: Request, shopId: string) {
   if (!actorId || !userId) return { ok: false as const, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   const shop = await prisma.shop.findFirst({ where: { id: shopId, platform: "POS", isActive: true }, select: { name: true, location: true } });
   if (!shop || !/nairobi/i.test(`${shop.name} ${shop.location || ""}`)) return { ok: false as const, res: NextResponse.json({ error: "Nairobi branch not found" }, { status: 404 }) };
-  const privileged = (auth.role === "ADMIN" || auth.role === "SUPERVISOR") && actorId === userId;
-  return { ok: true as const, actorId, userId, privileged };
+  const full = process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true";
+  const assignedReceiver = !full && (actorId === userId || auth.role === "ADMIN") && (await benjaminNairobiBranch(userId))?.id === shopId;
+  if (!full && !assignedReceiver && !process.env.NAIROBI_STOCK_PILOT_RECEIPT) {
+    return { ok: false as const, res: NextResponse.json({ error: "Nairobi stock allocation is not enabled yet." }, { status: 503 }) };
+  }
+  const privileged = !assignedReceiver && (auth.role === "ADMIN" || auth.role === "SUPERVISOR") && actorId === userId;
+  return { ok: true as const, actorId, userId, privileged, assignedReceiver };
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !process.env.NAIROBI_STOCK_PILOT_RECEIPT) return NextResponse.json({ error: "Nairobi stock allocation is not enabled yet." }, { status: 503 });
   const { id: shopId } = await params;
   const auth = await gate(req, shopId);
   if (!auth.ok) return auth.res;
@@ -45,7 +50,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     select: { id: true, data: true, receiptNumber: true, order: { select: { status: true, orderNumber: true, customerName: true, items: { select: { id: true, quantity: true, productId: true, product: { select: { name: true } } } } } } },
   });
   if (!receipt) return NextResponse.json({ error: "Receipt is not available for Nairobi stock allocation." }, { status: 404 });
-  if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !isNairobiStockPilotReceipt(receipt.receiptNumber, receipt.order.orderNumber)) return NextResponse.json({ error: "Nairobi stock allocation is not enabled for this receipt." }, { status: 403 });
+  if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !auth.assignedReceiver && !isNairobiStockPilotReceipt(receipt.receiptNumber, receipt.order.orderNumber)) return NextResponse.json({ error: "Nairobi stock allocation is not enabled for this receipt." }, { status: 403 });
   const blocked = stockDeductionBlock(receipt);
   if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
   const [stock, allocation, movement] = await Promise.all([
@@ -57,10 +62,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  // The UI, review and payroll integration must be deployed together before
-  // this endpoint is enabled; partial rollout could change stock without
-  // applying the agreed commission rules.
-  if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !process.env.NAIROBI_STOCK_PILOT_RECEIPT) return NextResponse.json({ error: "Nairobi stock allocation is not enabled yet." }, { status: 503 });
   const { id: shopId } = await params;
   const auth = await gate(req, shopId);
   if (!auth.ok) return auth.res;
@@ -75,7 +76,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         select: { id: true, data: true, receiptNumber: true, order: { select: { status: true, orderNumber: true, items: { select: { id: true, quantity: true, product: { select: { name: true } } } } } } },
       });
       if (!receipt) throw new Error("Receipt not found for this branch and account.");
-      if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !isNairobiStockPilotReceipt(receipt.receiptNumber, receipt.order.orderNumber)) throw new Error("Nairobi stock allocation is not enabled for this receipt.");
+      if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !auth.assignedReceiver && !isNairobiStockPilotReceipt(receipt.receiptNumber, receipt.order.orderNumber)) throw new Error("Nairobi stock allocation is not enabled for this receipt.");
       const blocked = stockDeductionBlock(receipt);
       if (blocked) throw new Error(blocked);
       const existing = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: receipt.id }, select: { id: true } });

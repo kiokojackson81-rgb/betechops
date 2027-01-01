@@ -18,7 +18,7 @@ export default function NairobiStockDialog({ receiptId, impersonateId, onClose, 
     const controller = new AbortController();
     (async () => {
       try {
-        const branchResponse = await fetch("/api/attendant/nairobi-stock-branch", { signal: controller.signal });
+        const branchResponse = await fetch("/api/attendant/nairobi-stock-branch" + suffix.replace("&", "?"), { signal: controller.signal });
         const branchData = await branchResponse.json();
         if (!branchResponse.ok) throw new Error(branchData.error || "Could not find Nairobi stock.");
         const id = branchData.branch.id as string;

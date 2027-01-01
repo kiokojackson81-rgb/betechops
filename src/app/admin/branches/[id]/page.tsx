@@ -195,7 +195,10 @@ export default async function BranchWorkspacePage({
     allocations.set(movement.productId, { quantity: (prior?.quantity ?? 0) + Math.abs(movement.quantityDelta), name: movement.product.name });
     allocationByReceipt.set(receiptId, allocations);
   }
-  const receiptChecks = receiptLedger.filter(receipt => !stockDeductionBlock(receipt)).map((receipt) => {
+  const separatelyReviewed = new Set((await prisma.nairobiReceiptStockAllocation.findMany({
+    where: { shopId: branch.id, receiptId: { in: receiptLedger.map(r => r.id) } }, select: { receiptId: true },
+  })).map(entry => entry.receiptId));
+  const receiptChecks = receiptLedger.filter(receipt => !separatelyReviewed.has(receipt.id) && !stockDeductionBlock(receipt)).map((receipt) => {
     const expected = new Map<string, { quantity: number; name: string }>();
     for (const item of receipt.order.items) {
       const prior = expected.get(item.productId);
@@ -362,7 +365,7 @@ export default async function BranchWorkspacePage({
         <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} allowNairobiAllocation={!/nairobi/i.test(`${branch.name} ${branch.location || ""}`)} />
       </section>
       {role === "ADMIN" && /mombasa/i.test(`${branch.name} ${branch.location || ""}`) ? <TransferToNairobi branchId={branch.id} stock={inventory} /> : null}
-      {process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true" && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
+      {(role === "ADMIN" || process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true") && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
       <BranchInventoryPanel
         branchId={branch.id}
         initialRows={inventory}
