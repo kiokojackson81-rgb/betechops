@@ -25,7 +25,7 @@ beforeEach(() => {
   (prisma.shop.findFirst as jest.Mock).mockResolvedValue({ name: "Nairobi", location: null });
   (prisma.userShop.findUnique as jest.Mock).mockResolvedValue({ id: "assignment" });
   (prisma.$transaction as jest.Mock).mockImplementation((fn) => fn(tx));
-  tx.receipt.findFirst.mockResolvedValue({ id: "r1", receiptNumber: "R1", order: { orderNumber: "R1", items: [{ id: "line1", quantity: 1, product: { name: "Battery" } }] } });
+  tx.receipt.findFirst.mockResolvedValue({ id: "r1", receiptNumber: "R1", order: { status: "COMPLETED", orderNumber: "R1", items: [{ id: "line1", quantity: 1, product: { name: "Battery" } }] } });
   tx.nairobiReceiptStockAllocation.findUnique.mockResolvedValue(null);
   tx.branchStockMovement.findFirst.mockResolvedValue(null);
   tx.branchInventory.updateMany.mockResolvedValue({ count: 1 });
@@ -92,4 +92,12 @@ test("records damage separately from sale stock so cancellation cannot return da
   expect(response.status).toBe(201);
   expect(tx.branchStockMovement.create).toHaveBeenCalledTimes(1);
   expect(tx.branchStockMovement.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: "ADJUSTMENT", reference: "NAIROBI-DAMAGE:r1", quantityDelta: -1 }) });
+});
+
+test("checks SpeedAF completion under the receipt lock before writing stock", async () => {
+  tx.receipt.findFirst.mockResolvedValueOnce({ id: "r1", receiptNumber: "R1", data: { customerType: "pod", podDelivery: { provider: "Speedaf", status: "dispatched" } }, order: { status: "PENDING" } });
+  const res = await POST(request(), { params: Promise.resolve({ id: "nairobi" }) });
+  expect(res.status).toBe(409);
+  expect(tx.branchInventory.updateMany).not.toHaveBeenCalled();
+  expect(tx.branchStockMovement.create).not.toHaveBeenCalled();
 });

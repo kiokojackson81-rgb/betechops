@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { receiptFinancialExclusion, receiptSalesOwner } from "@/lib/receiptFinancialState";
 import { getReceiptRecognitionDate } from "@/lib/receiptRecognition";
 import { attachReceiptPricingEvidence } from "@/lib/receiptRecognitionData";
@@ -1988,7 +1989,7 @@ export async function POST(req: NextRequest) {
       // quantity. If even one line is a kit, manual item, or not available in
       // stock, nothing is deducted here: the whole receipt stays in the stock
       // queue for the attendant to allocate its physical components.
-      if (enforcedShopId) {
+      if (enforcedShopId && !stockDeductionBlock({ data: receiptData.data, order: { status: orderStatus } })) {
         const requestedStock = new Map<string, number>();
         for (const item of createdItems) {
           if (item.isDeliveryFee) continue;

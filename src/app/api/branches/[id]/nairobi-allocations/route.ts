@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -41,16 +42,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!receiptId) return NextResponse.json({ error: "Select a receipt." }, { status: 400 });
   const receipt = await prisma.receipt.findFirst({
     where: { id: receiptId, order: { status: { not: "CANCELED" }, OR: [{ shopId }, { shop: { platform: { not: "POS" } } }] }, ...(auth.privileged ? {} : { OR: [{ issuedById: auth.userId }, { order: { attendantId: auth.userId } }] }) },
-    select: { id: true, receiptNumber: true, order: { select: { orderNumber: true, customerName: true, items: { select: { id: true, quantity: true, productId: true, product: { select: { name: true } } } } } } },
+    select: { id: true, data: true, receiptNumber: true, order: { select: { status: true, orderNumber: true, customerName: true, items: { select: { id: true, quantity: true, productId: true, product: { select: { name: true } } } } } } },
   });
   if (!receipt) return NextResponse.json({ error: "Receipt is not available for Nairobi stock allocation." }, { status: 404 });
   if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !isNairobiStockPilotReceipt(receipt.receiptNumber, receipt.order.orderNumber)) return NextResponse.json({ error: "Nairobi stock allocation is not enabled for this receipt." }, { status: 403 });
+  const blocked = stockDeductionBlock(receipt);
+  if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
   const [stock, allocation, movement] = await Promise.all([
     prisma.branchInventory.findMany({ where: { shopId, quantity: { gt: 0 } }, select: { quantity: true, product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } } }),
     prisma.nairobiReceiptStockAllocation.findUnique({ where: { receiptId }, select: { id: true, reviewStatus: true } }),
     prisma.branchStockMovement.findFirst({ where: { shopId, OR: [{ reference: { startsWith: `KIT-RECEIPT:${receiptId}` } }, { reference: `RECEIPT:${receipt.receiptNumber || receipt.order.orderNumber}` }], type: "SALE", quantityDelta: { lt: 0 } }, select: { id: true } }),
   ]);
-  return NextResponse.json({ receipt, stock, allocated: Boolean(allocation || movement) }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ receipt: { ...receipt, data: undefined }, stock, allocated: Boolean(allocation || movement) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -69,10 +72,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${parsed.data.receiptId} FOR UPDATE`;
       const receipt = await tx.receipt.findFirst({
         where: { id: parsed.data.receiptId, order: { status: { not: "CANCELED" }, OR: [{ shopId }, { shop: { platform: { not: "POS" } } }] }, ...(auth.privileged ? {} : { OR: [{ issuedById: auth.userId }, { order: { attendantId: auth.userId } }] }) },
-        select: { id: true, receiptNumber: true, order: { select: { orderNumber: true, items: { select: { id: true, quantity: true, product: { select: { name: true } } } } } } },
+        select: { id: true, data: true, receiptNumber: true, order: { select: { status: true, orderNumber: true, items: { select: { id: true, quantity: true, product: { select: { name: true } } } } } } },
       });
       if (!receipt) throw new Error("Receipt not found for this branch and account.");
       if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true" && !isNairobiStockPilotReceipt(receipt.receiptNumber, receipt.order.orderNumber)) throw new Error("Nairobi stock allocation is not enabled for this receipt.");
+      const blocked = stockDeductionBlock(receipt);
+      if (blocked) throw new Error(blocked);
       const existing = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: receipt.id }, select: { id: true } });
       if (existing) throw new Error("This receipt has already been allocated. Contact an administrator for a correction.");
       // Automatic branch deductions and the older Mombasa-style workflow use

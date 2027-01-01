@@ -30,3 +30,16 @@ test("cancelling a Nairobi allocation restores its stock once", async () => {
   expect(tx.$queryRaw).toHaveBeenCalled();
   expect(recordBranchStockMovement).toHaveBeenCalledWith(tx, expect.objectContaining({ shopId: "nairobi", productId: "p1", quantityDelta: 2, reference: "NAIROBI-RECEIPT-CANCEL:r1:m1" }));
 });
+
+test("a corrected sale is returned only if it has no existing reversal", async () => {
+  tx.branchStockMovement.findMany.mockResolvedValueOnce([
+    { id: "m1", shopId: "n", productId: "p1", quantityDelta: -3, reference: "KIT-RECEIPT:r1:CORRECTION:c1" },
+    { id: "m2", shopId: "n", productId: "p2", quantityDelta: -1, reference: "KIT-RECEIPT:r1" },
+  ]);
+  tx.branchStockMovement.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "returned" });
+  const request = new NextRequest("http://localhost/api/receipts/r1/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  expect((await POST(request, { params: Promise.resolve({ id: "r1" }) })).status).toBe(200);
+  expect(tx.branchStockMovement.findMany.mock.calls[0][0].where.OR).toContainEqual({ reference: { startsWith: "KIT-RECEIPT:r1:CORRECTION:" } });
+  expect(recordBranchStockMovement).toHaveBeenCalledTimes(1);
+  expect(recordBranchStockMovement).toHaveBeenCalledWith(tx, expect.objectContaining({ reference: "KIT-RECEIPT-CANCEL:r1:m1", quantityDelta: 3 }));
+});

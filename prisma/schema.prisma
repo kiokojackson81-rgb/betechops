@@ -1147,6 +1147,8 @@ model BranchInventory {
 }
 
 model BranchStockMovement {
+  returnReviewedAt DateTime?
+  returnReviewedBy String?
   id            String                  @id @default(cuid())
   shopId        String
   productId     String

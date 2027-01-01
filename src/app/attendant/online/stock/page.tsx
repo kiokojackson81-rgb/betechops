@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { deliveryAccess, visibleStockRequests } from "@/lib/branchDelivery";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -121,7 +122,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
       id: true, receiptNumber: true, generatedAt: true, data: true,
       order: {
         select: {
-          orderNumber: true, customerName: true,
+          status: true, orderNumber: true, customerName: true,
           items: { select: { productId: true, quantity: true, product: { select: { id: true, name: true, sku: true, sellingPrice: true } } } },
         },
       },
@@ -134,7 +135,7 @@ export default async function OnlineBranchStockPage({ searchParams }: { searchPa
     const resolution = data.branchStockResolution && typeof data.branchStockResolution === "object" && !Array.isArray(data.branchStockResolution)
       ? data.branchStockResolution as Record<string, unknown>
       : {};
-    return resolution.source !== "NAIROBI";
+    return resolution.source !== "NAIROBI" && !stockDeductionBlock(receipt);
   });
   const products = inventory.filter(row => row.quantity > 0).map(row => ({ ...row.product, available: row.quantity }));
   const pendingProducts = await prisma.product.findMany({ where: { id: { in: requests.filter(row => row.status === "APPROVED" || row.status === "REJECTED").flatMap(row => row.productId ? [row.productId] : []) } }, select: { id: true, name: true, sku: true, sellingPrice: true } });

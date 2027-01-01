@@ -1,3 +1,5 @@
+import CancelledStockReturns from "./CancelledStockReturns";
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -118,7 +120,7 @@ export default async function BranchWorkspacePage({
         data: true,
         order: {
           select: {
-            orderNumber: true,
+            status: true, orderNumber: true,
             customerName: true,
             items: { select: { productId: true, quantity: true, product: { select: { name: true } } } },
           },
@@ -193,7 +195,7 @@ export default async function BranchWorkspacePage({
     allocations.set(movement.productId, { quantity: (prior?.quantity ?? 0) + Math.abs(movement.quantityDelta), name: movement.product.name });
     allocationByReceipt.set(receiptId, allocations);
   }
-  const receiptChecks = receiptLedger.map((receipt) => {
+  const receiptChecks = receiptLedger.filter(receipt => !stockDeductionBlock(receipt)).map((receipt) => {
     const expected = new Map<string, { quantity: number; name: string }>();
     for (const item of receipt.order.items) {
       const prior = expected.get(item.productId);
@@ -263,6 +265,7 @@ export default async function BranchWorkspacePage({
 
   return (
     <main className="space-y-6">
+      {role === "ADMIN" && <CancelledStockReturns shopId={branch.id} />}
       <Link
         href="/admin/branches"
         className="inline-flex text-sm font-medium text-slate-300 hover:text-white"

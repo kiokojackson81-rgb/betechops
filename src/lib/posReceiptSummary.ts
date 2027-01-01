@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import {
   getReceiptProfitRecognitionDate,
   getReceiptRecognitionDate,
@@ -652,7 +653,7 @@ export async function summarizePosReceiptsForPeriod(period: {
       salesDate: date, createdAt: created, sales, eligibleSales: eligible ? sales : 0, profit, buyingTotal: eligible ? sales - profit - getPodDeliveryFee(receipt.data) - (Number((receipt.data as any)?.agentSale?.commissionAmount) || 0) : 0, itemCount: countItems(receipt),
       paymentMethod: normalizePaymentMethod(receipt.data?.paymentMethod ?? receipt.totals?.paymentMethod) || "MPESA",
       paymentStatus: receipt.order?.paymentStatus || "", reason, eligible, carriedForward: createdBeforePeriod && (pendingCarryForward || isDateInRange(date, period.start, period.end)) && Boolean(flow?.isProject || isDeliveryReceipt(receipt)),
-      canAllocateNairobiStock: !isReceiptCancelledForSales(receipt) && Boolean(receipt.order?.shop && (receipt.order.shop.platform !== "POS" || /nairobi/i.test(`${receipt.order.shop.name} ${receipt.order.shop.location || ""}`))) });
+      canAllocateNairobiStock: !stockDeductionBlock(receipt) && Boolean(receipt.order?.shop && (receipt.order.shop.platform !== "POS" || /nairobi/i.test(`${receipt.order.shop.name} ${receipt.order.shop.location || ""}`))) });
   }
   return {
     recordedSales: receiptBreakdown.filter(row => row.reason !== "Cancelled").reduce((sum, row) => sum + row.sales, 0),

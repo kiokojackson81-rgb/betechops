@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
@@ -38,6 +39,11 @@ export async function PATCH(
 
   try {
     const review = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receiptId} FOR UPDATE`;
+      const current = await tx.receipt.findFirst({ where: { id: receiptId, order: { shopId } }, select: { data: true, order: { select: { status: true } } } });
+      if (!current) throw new Error("Receipt no longer available.");
+      const blocked = stockDeductionBlock(current);
+      if (blocked) throw new Error(blocked);
       const existing = await tx.branchReceiptStockReview.findUnique({
         where: { shopId_receiptId: { shopId, receiptId } },
         include: { items: { select: { productId: true } } },

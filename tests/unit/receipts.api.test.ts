@@ -1,9 +1,10 @@
+import { speedafPickupStations } from '@/lib/speedafPickupStations';
 jest.mock('server-only', () => ({}), { virtual: true });
 
 import { jest } from '@jest/globals';
 
 jest.mock('@/lib/prisma', () => ({
-  prisma: { $transaction: jest.fn() },
+  prisma: { $transaction: jest.fn(), userShop: { findFirst: jest.fn(async () => null) } },
 }));
 
 jest.mock('@/lib/auth', () => ({ requireAttendant: jest.fn(async () => ({ ok: true, user: { id: 'u1' } })) }));
@@ -142,6 +143,7 @@ describe('receipts API', () => {
         items: [{ title: 'A', quantity: 1, unitPrice: 100 }],
         attendantId: 'u1',
         paymentMethod: 'POD',
+        podDelivery: { pickupStationId: speedafPickupStations[0].id },
       }),
       url: 'http://localhost/api/receipts',
     } as unknown as Request;
@@ -181,6 +183,7 @@ describe('receipts API', () => {
           items: [{ title: 'A', quantity: 1, unitPrice: 100 }],
           attendantId: 'u1',
           customerType: 'pod',
+          podDelivery: { pickupStationId: speedafPickupStations[0].id },
         }),
         url: 'http://localhost/api/receipts',
       } as any,
@@ -246,6 +249,7 @@ describe('receipts API', () => {
           items: [{ title: 'A', quantity: 1, unitPrice: 100 }],
           attendantId: 'u1',
           customerType: 'project',
+          deliveryAddress: 'Nairobi',
         }),
         url: 'http://localhost/api/receipts',
       } as any,
@@ -255,5 +259,25 @@ describe('receipts API', () => {
     expect(sendReceiptChannels).not.toHaveBeenCalled();
     expect(notifyInternalReceipt).not.toHaveBeenCalled();
     expect(notifyInternalPodAlerts).not.toHaveBeenCalled();
+  });
+});
+
+describe("physical branch receipt timing", () => {
+  it.each([
+    ["project", { customerType: "project", deliveryAddress: "Nairobi" }, true],
+    ["pending delivery", { customerType: "delivery", deliveryPaymentTerm: "PAY_BEFORE_DELIVERY", deliveryStatus: "pending" }, false],
+    ["delivered", { customerType: "delivery", deliveryPaymentTerm: "PAY_BEFORE_DELIVERY", deliveryStatus: "delivered" }, true],
+    ["SpeedAF", { customerType: "pod", podDelivery: { pickupStationId: speedafPickupStations[0].id } }, false],
+  ] as const)("checks %s before reserving inventory", async (_, fields, eligible) => {
+    (prisma.userShop.findFirst as any).mockResolvedValueOnce({ shopId: "n", shop: { name: "Nairobi" } });
+    const findMany = jest.fn(async () => []);
+    const tx = buildTx({ branchStockMovement: { findMany }, branchInventory: { findMany: async () => [] } });
+    (prisma as any).$transaction.mockImplementation(async (fn: any) => fn(tx));
+    const res = await POST({
+      url: "http://localhost/api/receipts",
+      json: async () => ({ ...fields, attendantId: "u1", items: [{ title: "Lamp", quantity: 1, unitPrice: 100 }] }),
+    } as any);
+    expect(res.status).toBe(200);
+    expect(findMany).toHaveBeenCalledTimes(eligible ? 1 : 0);
   });
 });

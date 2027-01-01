@@ -192,7 +192,14 @@ export async function POST(request: NextRequest, context: ParamsContext) {
     // audit trail explicit and prevents a duplicate reversal.
     const kitAllocations = await tx.branchStockMovement.findMany({
       where: {
-        reference: { in: [`KIT-RECEIPT:${receipt.id}`, `NAIROBI-RECEIPT:${receipt.id}`] },
+        OR: [
+          { reference: { in: [`KIT-RECEIPT:${receipt.id}`, `NAIROBI-RECEIPT:${receipt.id}`] } },
+          { reference: { startsWith: `KIT-RECEIPT:${receipt.id}:CORRECTION:` } },
+          ...(receipt.order!.shopId ? [{
+            shopId: receipt.order!.shopId,
+            reference: { in: [receipt.receiptNumber, receipt.order!.orderNumber].filter(Boolean).map(n => "RECEIPT:" + n) },
+          }] : []),
+        ],
         type: "SALE",
         quantityDelta: { lt: 0 },
       },

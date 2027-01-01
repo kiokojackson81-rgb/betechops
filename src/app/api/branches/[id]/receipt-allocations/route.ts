@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActorId, requireRole } from "@/lib/api";
@@ -37,10 +38,10 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     select: {
       id: true,
       receiptNumber: true,
-      generatedAt: true,
+      generatedAt: true, data: true,
       order: {
         select: {
-          orderNumber: true,
+          status: true, orderNumber: true,
           customerName: true,
           items: {
             select: {
@@ -57,7 +58,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const stock = await prisma.branchInventory.findMany({
     where: { shopId, quantity: { gt: 0 } }, include: { product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } },
   });
-  return NextResponse.json({ receipts, products: stock.map(row => ({ ...row.product, available: row.quantity })) });
+  return NextResponse.json({ receipts: receipts.filter(r => !stockDeductionBlock(r)).map(r => ({ ...r, data: undefined })), products: stock.map(row => ({ ...row.product, available: row.quantity })) });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -90,8 +91,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receipt.id} FOR UPDATE`;
-      const currentReceipt = await tx.receipt.findFirst({ where: { id: receipt.id, order: { status: { not: "CANCELED" } } }, select: { id: true } });
+      const currentReceipt = await tx.receipt.findFirst({ where: { id: receipt.id, order: { status: { not: "CANCELED" } } }, select: { id: true, data: true, order: { select: { status: true } } } });
       if (!currentReceipt) throw new Error("This receipt is no longer available for allocation.");
+      const blocked = stockDeductionBlock(currentReceipt);
+      if (blocked) throw new Error(blocked);
       const nairobiAllocation = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: receipt.id }, select: { id: true } });
       if (nairobiAllocation) throw new Error("This receipt already has a Nairobi stock allocation.");
       const alreadyAllocated = await tx.branchStockMovement.findFirst({ where: { shopId, reference: `KIT-RECEIPT:${receipt.id}`, quantityDelta: { lt: 0 } }, select: { id: true } });

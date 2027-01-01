@@ -1,3 +1,4 @@
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { deliveryReceiver } from "@/lib/branchDelivery";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -80,6 +81,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     const inventory = await prisma.$transaction(async (tx) => {
       if (parsed.data.type === "SALE") {
+        const number = parsed.data.receiptNumber!;
+        const receipt = await tx.receipt.findFirst({
+          where: { order: { shopId: id }, OR: [{ receiptNumber: number }, { order: { orderNumber: number } }] },
+          select: { id: true },
+        });
+        if (!receipt) throw new Error("Receipt not found for this branch.");
+        await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receipt.id} FOR UPDATE`;
+        const current = await tx.receipt.findUnique({
+          where: { id: receipt.id }, select: { data: true, order: { select: { status: true } } },
+        });
+        if (!current) throw new Error("Receipt no longer available.");
+        const blocked = stockDeductionBlock(current);
+        if (blocked) throw new Error(blocked);
+        if (await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: receipt.id } }) ||
+            await tx.branchStockMovement.findFirst({ where: { shopId: id, reference: { startsWith: "KIT-RECEIPT:" + receipt.id }, type: "SALE" } })) {
+          throw new Error("Receipt already allocated.");
+        }
         await syncBranchSaleStock(tx, { shopId: id, productId: product.id, quantity: parsed.data.quantity, reference: `RECEIPT:${parsed.data.receiptNumber}`, actorId });
         return tx.branchInventory.findUnique({ where: { shopId_productId: { shopId: id, productId: product.id } } });
       }
