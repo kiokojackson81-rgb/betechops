@@ -1,32 +1,78 @@
 import { PATCH } from "@/app/api/branches/[id]/nairobi-allocation-review/route";
 import { prisma } from "@/lib/prisma";
 import { requireRoleOrBenjamin } from "@/lib/api";
-
-jest.mock("@/lib/api", () => ({ requireRoleOrBenjamin: jest.fn() }));
-jest.mock("@/lib/prisma", () => ({ prisma: { shop: { findFirst: jest.fn() }, userShop: { findUnique: jest.fn() }, $transaction: jest.fn() } }));
-const tx = { nairobiReceiptStockAllocation: { updateMany: jest.fn() }, actionLog: { create: jest.fn() } };
-const request = () => new Request("http://localhost/api/branches/nairobi/nairobi-allocation-review", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "a1", note: "Checked" }) });
-beforeEach(() => {
-  jest.clearAllMocks(); process.env.NAIROBI_STOCK_ALLOCATION_ENABLED = "true";
-  (requireRoleOrBenjamin as jest.Mock).mockResolvedValue({ ok: true, role: "ADMIN", isBenjamin: false, session: { user: { id: "admin" } } });
-  (prisma.shop.findFirst as jest.Mock).mockResolvedValue({ name: "Nairobi", location: null });
-  (prisma.$transaction as jest.Mock).mockImplementation((fn) => fn(tx));
-  tx.nairobiReceiptStockAllocation.updateMany.mockResolvedValue({ count: 1 });
+jest.mock("@/lib/api", () => ({requireRoleOrBenjamin:jest.fn()}));
+jest.mock("@/lib/prisma", () => ({prisma:{
+  shop:{findFirst:jest.fn().mockResolvedValue({name:"Nairobi"})},
+  userShop:{findUnique:jest.fn()}, $transaction:jest.fn(),
+}}));
+const tx = {
+  $queryRaw:jest.fn(), receipt:{findUnique:jest.fn()},user:{findMany:jest.fn()},
+  nairobiReceiptStockAllocation:{findUnique:jest.fn(),updateMany:jest.fn()},
+  branchStockMovement:{findMany:jest.fn(),create:jest.fn()},
+  branchInventory:{updateMany:jest.fn()},actionLog:{create:jest.fn()},
+};
+const line = {receiptLineId:"i",productId:"p",source:"INTERNAL",quantity:2};
+const row = {id:"a",receiptId:"r",shopId:"n",updatedAt:new Date(),reviewStatus:"PENDING",submittedBy:"seller",lines:[line]};
+const receipt = {issuedById:"seller",order:{status:"COMPLETED",items:[{id:"i",quantity:2,product:{name:"Kit"}}]}};
+function login(id:string,role="SUPERVISOR") {
+  (requireRoleOrBenjamin as jest.Mock).mockResolvedValue({ok:true,role,session:{user:{id}}});
+}
+function review(action="ACCEPT",extra={}) {
+  return PATCH(new Request("http://localhost",{method:"PATCH",body:JSON.stringify({id:"a",receiptId:"r",version:row.updatedAt,action,note:"Fix item",...extra})}),{params:Promise.resolve({id:"n"})});
+}
+beforeEach(()=>{
+  jest.clearAllMocks();
+  login("admin","ADMIN");
+  (prisma.userShop.findUnique as jest.Mock).mockResolvedValue({id:"assignment"});
+  (prisma.$transaction as jest.Mock).mockImplementation(fn=>fn(tx));
+  tx.nairobiReceiptStockAllocation.findUnique.mockResolvedValue(row);
+  tx.nairobiReceiptStockAllocation.updateMany.mockResolvedValue({count:1});
+  tx.receipt.findUnique.mockResolvedValue(receipt);
+  tx.user.findMany.mockResolvedValue([{id:"benjamin"}]);
+  tx.branchInventory.updateMany.mockResolvedValue({count:1});
+  tx.branchStockMovement.findMany.mockImplementation(({where})=>where.quantityDelta ? [{id:"m",reference:"NAIROBI-RECEIPT:r",productId:"p",quantityDelta:-2}] : []);
 });
-afterAll(() => { delete process.env.NAIROBI_STOCK_ALLOCATION_ENABLED; });
-test("records a review and its audit entry in one transaction", async () => {
-  expect((await PATCH(request(), { params: Promise.resolve({ id: "nairobi" }) })).status).toBe(200);
-  expect(tx.nairobiReceiptStockAllocation.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "a1", shopId: "nairobi", reviewStatus: "PENDING" } }));
-  expect(tx.actionLog.create).toHaveBeenCalled();
+test("assigned Benjamin accepts other sales without deducting again",async()=>{
+  login("benjamin","ATTENDANT");
+  expect((await review()).status).toBe(200);
+  expect(tx.branchInventory.updateMany).not.toHaveBeenCalled();
+  expect(tx.actionLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({actorId:"benjamin",action:"ACCEPT"})}));
 });
-test("does not record an audit event when already reviewed", async () => {
-  tx.nairobiReceiptStockAllocation.updateMany.mockResolvedValue({ count: 0 });
-  expect((await PATCH(request(), { params: Promise.resolve({ id: "nairobi" }) })).status).toBe(409);
+test("only admin reviews Benjamin sales even when submitted by someone else",async()=>{
+  tx.receipt.findUnique.mockResolvedValue({...receipt,issuedById:"benjamin"});
+  for(const actor of ["benjamin","supervisor"]) {
+    login(actor);
+    expect((await review("REJECT")).status).toBe(403);
+  }
+  login("admin","ADMIN");
+  expect((await review()).status).toBe(200);
+});
+test("unassigned, own sale, cancelled, stale and duplicate reviews are blocked", async()=>{
+  login("seller");
+  (prisma.userShop.findUnique as jest.Mock).mockResolvedValueOnce(null);
+  expect((await review()).status).toBe(403);
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+  expect((await review()).status).toBe(403);
+  login("admin","ADMIN");
+  tx.receipt.findUnique.mockResolvedValueOnce({order:{status:"CANCELED"}});
+  expect((await review()).status).toBe(409);
+  expect((await review("ACCEPT",{version:new Date(0)})).status).toBe(409);
+  tx.nairobiReceiptStockAllocation.updateMany.mockResolvedValueOnce({count:0});
+  expect((await review()).status).toBe(409);
   expect(tx.actionLog.create).not.toHaveBeenCalled();
 });
-test("does not allow an unassigned Benjamin to review a branch", async () => {
-  (requireRoleOrBenjamin as jest.Mock).mockResolvedValue({ ok: true, role: "ATTENDANT", isBenjamin: true, session: { user: { id: "benjamin" } } });
-  (prisma.userShop.findUnique as jest.Mock).mockResolvedValue(null);
-  expect((await PATCH(request(), { params: Promise.resolve({ id: "nairobi" }) })).status).toBe(403);
-  expect(prisma.$transaction).not.toHaveBeenCalled();
+test("reject requires a reason and compensates the active movement only",async()=>{
+  expect((await review("REJECT",{note:" "})).status).toBe(400);
+  expect((await review("REJECT")).status).toBe(200);
+  expect(tx.branchInventory.updateMany).toHaveBeenCalledWith({where:{shopId:"n",productId:"p"},data:{quantity:{increment:2}}});
+  expect(tx.branchStockMovement.create).toHaveBeenCalledWith({data:expect.objectContaining({reference:"NAIROBI-REVERSAL:m",quantityDelta:2})});
+});
+test("amend changes only the difference and ignores external lines",async()=>{
+  const lines=[{...line,quantity:3},{...line,productId:null,source:"EXTERNAL",externalName:"wire"}];
+  expect((await review("AMEND",{lines})).status).toBe(200);
+  expect(tx.branchInventory.updateMany).toHaveBeenCalledTimes(1);
+  expect(tx.branchInventory.updateMany).toHaveBeenCalledWith({where:{shopId:"n",productId:"p",quantity:{gte:1}},data:{quantity:{increment:-1}}});
+  tx.branchInventory.updateMany.mockResolvedValueOnce({count:0});
+  expect((await review("AMEND",{lines})).status).toBe(409);
 });

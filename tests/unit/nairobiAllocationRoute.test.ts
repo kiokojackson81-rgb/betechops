@@ -10,7 +10,7 @@ jest.mock("@/lib/prisma", () => ({ prisma: {
 const tx = {
   $queryRaw: jest.fn(),
   receipt: { findFirst: jest.fn() },
-  nairobiReceiptStockAllocation: { findUnique: jest.fn(), create: jest.fn() },
+  nairobiReceiptStockAllocation: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
   branchStockMovement: { findFirst: jest.fn(), create: jest.fn() },
   branchInventory: { updateMany: jest.fn() },
   actionLog: { create: jest.fn() },
@@ -111,4 +111,18 @@ test("assigned Benjamin can deduct his eligible receipt outside the pilot", asyn
   expect(tx.receipt.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
     OR: [{ issuedById: "staff" }, { order: { attendantId: "staff" } }],
   }) }));
+});
+
+test("only a fresh rejection can be resubmitted and returns to pending", async () => {
+  const version = new Date();
+  const body = await request().json();
+  const retry = () => POST(new Request(request().url + "?retry=1", {method:"POST", body: JSON.stringify({...body,retryVersion:version})}), {params:Promise.resolve({id:"nairobi"})});
+  const rejected = {id:"a", shopId:"nairobi", reviewStatus:"REJECTED", updatedAt:version};
+  tx.nairobiReceiptStockAllocation.findUnique.mockResolvedValueOnce({...rejected,updatedAt:new Date(0)}).mockResolvedValueOnce(rejected);
+  tx.nairobiReceiptStockAllocation.update.mockResolvedValue({id:"a",reviewStatus:"PENDING"});
+  expect((await retry()).status).toBe(409);
+  expect((await retry()).status).toBe(201);
+  expect(tx.branchInventory.updateMany).toHaveBeenCalledTimes(1);
+  expect(tx.nairobiReceiptStockAllocation.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({reviewStatus:"PENDING",reviewedBy:null})}));
+  expect(tx.actionLog.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({action:"RESUBMIT"})}));
 });

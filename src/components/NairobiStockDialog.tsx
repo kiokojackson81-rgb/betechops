@@ -5,7 +5,7 @@ type Item = { id: string; quantity: number; productId: string; product: { name: 
 type Stock = { quantity: number; product: { id: string; name: string; sku: string } };
 type Entry = { receiptLineId: string; source: "INTERNAL" | "EXTERNAL" | "EXCHANGE" | "DAMAGED"; quantity: string; productId: string; externalName: string; note: string };
 
-export default function NairobiStockDialog({ receiptId, impersonateId, onClose, onSaved }: { receiptId: string; impersonateId?: string | null; onClose: () => void; onSaved: () => void }) {
+export default function NairobiStockDialog({ retryBranchId, receiptId, impersonateId, onClose, onSaved }: { retryBranchId?: string; receiptId: string; impersonateId?: string | null; onClose: () => void; onSaved: () => void }) {
   const [branchId, setBranchId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [stock, setStock] = useState<Stock[]>([]);
@@ -13,32 +13,37 @@ export default function NairobiStockDialog({ receiptId, impersonateId, onClose, 
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [retryVersion, setRetryVersion] = useState<string>();
   const suffix = impersonateId ? `&impersonateId=${encodeURIComponent(impersonateId)}` : "";
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
       try {
+        let id = retryBranchId;
+        if (!id) {
         const branchResponse = await fetch("/api/attendant/nairobi-stock-branch" + suffix.replace("&", "?"), { signal: controller.signal });
         const branchData = await branchResponse.json();
         if (!branchResponse.ok) throw new Error(branchData.error || "Could not find Nairobi stock.");
-        const id = branchData.branch.id as string;
-        const response = await fetch(`/api/branches/${encodeURIComponent(id)}/nairobi-allocations?receiptId=${encodeURIComponent(receiptId)}${suffix}`, { signal: controller.signal });
+        id = branchData.branch.id as string;
+        }
+        const response = await fetch(`/api/branches/${encodeURIComponent(id)}/nairobi-allocations?receiptId=${encodeURIComponent(receiptId)}${suffix}${retryBranchId ? "&retry=1" : ""}`, { signal: controller.signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not load receipt items.");
         if (data.allocated) throw new Error("Stock has already been allocated for this receipt.");
         const receiptItems = (data.receipt.order.items as Item[]).filter((item) => !/delivery\s*fee/i.test(item.product.name));
+        setRetryVersion(data.retryVersion); if (data.reason) setMessage("Rejected — " + data.reason);
         setBranchId(id); setItems(receiptItems); setStock(data.stock);
         setEntries(receiptItems.map((item) => ({ receiptLineId: item.id, source: "INTERNAL", quantity: String(item.quantity), productId: item.productId, externalName: "", note: "" })));
       } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Could not load receipt items."); }
       finally { if (!controller.signal.aborted) setLoading(false); }
     })();
     return () => controller.abort();
-  }, [receiptId, suffix]);
+  }, [receiptId, suffix, retryBranchId]);
   function update(index: number, change: Partial<Entry>) { setEntries((rows) => rows.map((row, i) => i === index ? { ...row, ...change } : row)); }
   async function save() {
     setBusy(true); setMessage("");
     try {
-      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/nairobi-allocations?${impersonateId ? `impersonateId=${encodeURIComponent(impersonateId)}` : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ receiptId, lines: entries.map((entry) => ({ ...entry, quantity: Number(entry.quantity), productId: entry.source === "EXTERNAL" ? null : entry.productId || null })) }) });
+      const response = await fetch(`/api/branches/${encodeURIComponent(branchId)}/nairobi-allocations?${retryBranchId ? "retry=1&" : ""}${impersonateId ? `impersonateId=${encodeURIComponent(impersonateId)}` : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ receiptId, retryVersion, lines: entries.map((entry) => ({ ...entry, quantity: Number(entry.quantity), productId: entry.source === "EXTERNAL" ? null : entry.productId || null })) }) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || "Could not save stock allocation.");
       onSaved(); onClose();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save stock allocation."); } finally { setBusy(false); }

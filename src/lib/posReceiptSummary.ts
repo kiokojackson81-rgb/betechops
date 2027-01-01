@@ -80,6 +80,7 @@ export type ReceiptSalesBreakdown = {
   orderNumber?: string | null;
   stockBlockReason?: string | null;
   canAllocateNairobiStock?: boolean;
+  nairobiRejection?: { note: string; branchId: string };
   nairobiStockAllocated?: boolean;
 };
 

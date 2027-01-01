@@ -43,3 +43,11 @@ test("a corrected sale is returned only if it has no existing reversal", async (
   expect(recordBranchStockMovement).toHaveBeenCalledTimes(1);
   expect(recordBranchStockMovement).toHaveBeenCalledWith(tx, expect.objectContaining({ reference: "KIT-RECEIPT-CANCEL:r1:m1", quantityDelta: 3 }));
 });
+
+test("cancellation skips stock already restored by a Nairobi rejection or amendment", async () => {
+  tx.branchStockMovement.findFirst.mockResolvedValueOnce({id:"reversal"});
+  const request = new NextRequest("http://localhost/api/receipts/r1/cancel", { method: "POST", body: "{}" });
+  expect((await POST(request, {params: Promise.resolve({id:"r1"})})).status).toBe(200);
+  expect(tx.branchStockMovement.findFirst.mock.calls[0][0].where.reference.in).toContain("NAIROBI-REVERSAL:m1");
+  expect(recordBranchStockMovement).not.toHaveBeenCalled();
+});

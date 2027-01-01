@@ -209,7 +209,7 @@ export async function POST(request: NextRequest, context: ParamsContext) {
       const prefix = allocation.reference?.startsWith("NAIROBI-") ? "NAIROBI" : "KIT";
       const reversalReference = `${prefix}-RECEIPT-CANCEL:${receipt.id}:${allocation.id}`;
       const alreadyReturned = await tx.branchStockMovement.findFirst({
-        where: { shopId: allocation.shopId, reference: reversalReference },
+        where: { shopId: allocation.shopId, reference: { in: [reversalReference, "NAIROBI-REVERSAL:" + allocation.id] } },
         select: { id: true },
       });
       if (alreadyReturned) continue;

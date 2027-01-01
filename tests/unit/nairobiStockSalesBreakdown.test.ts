@@ -14,7 +14,7 @@ test("marks only the pilot receipt as allocated without changing its commission"
   expect(body.nairobiStockEnabled).toBe(false);
   expect(body.receiptBreakdown[0]).toMatchObject({ nairobiStockAllocated: true, eligibleSales: 0 });
   expect(body.receiptBreakdown[1]).not.toHaveProperty("nairobiStockAllocated");
-  expect(prisma.nairobiReceiptStockAllocation.findMany).toHaveBeenCalledWith({ where: { receiptId: { in: ["test"] } }, select: { receiptId: true } });
+  expect(prisma.nairobiReceiptStockAllocation.findMany).toHaveBeenCalledWith({ where: { receiptId: { in: ["test", "other"] } }, select: { receiptId: true, reviewStatus: true, reviewNote: true, shopId: true } });
 });
 
 test("allows an order number match only for eligible rows and keeps the pilot reference private", async () => {
@@ -44,4 +44,12 @@ test("shows Benjamin's stock action despite missing buying price and separates a
   expect(body.receiptBreakdown[0]).toMatchObject({ canAllocateNairobiStock: true, nairobiStockAllocated: false, eligibleSales: 0 });
   expect(body.receiptBreakdown[1].nairobiStockAllocated).toBe(true);
   expect(body.receiptBreakdown[2].stockBlockReason).toContain("SpeedAF");
+});
+
+test("rejected stock requires reallocation despite an old sale movement", async () => {
+  (getAttendantCommissionSummary as jest.Mock).mockResolvedValue({receiptBreakdown:[{receiptId:"r",receiptKey:"R",canAllocateNairobiStock:true}]});
+  (prisma.nairobiReceiptStockAllocation.findMany as jest.Mock).mockResolvedValue([{receiptId:"r",reviewStatus:"REJECTED",reviewNote:"Wrong SKU",shopId:"n"}]);
+  (prisma.branchStockMovement.findMany as jest.Mock).mockResolvedValueOnce([{reference:"NAIROBI-RECEIPT:r"}]);
+  const body = await (await GET(new Request("http://localhost/api/attendant/sales-breakdown"))).json();
+  expect(body.receiptBreakdown[0]).toMatchObject({canAllocateNairobiStock:true,nairobiStockAllocated:false,nairobiRejection:{note:"Wrong SKU",branchId:"n"}});
 });

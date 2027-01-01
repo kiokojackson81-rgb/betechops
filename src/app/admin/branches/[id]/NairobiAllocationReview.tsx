@@ -1,38 +1,110 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { NairobiAllocationLine } from "@/lib/nairobiStockAllocation";
 
-type Line = { receiptLineId: string; source: string; quantity: number; productName: string; sku: string | null; note?: string | null };
-type Allocation = { id: string; receiptId: string; reviewStatus: string; createdAt: string; reviewedAt: string | null; reviewNote: string | null; submittedByName: string; reviewedByName: string | null; receipt: { receiptNumber: string | null; order: { orderNumber: string; customerName: string } } | null; lines: Line[] };
+type Line = NairobiAllocationLine & { productName?: string; sku?: string };
+type Row = {
+  id: string; receiptId: string; updatedAt: string; number: string; customer: string;
+  reviewStatus: string; submittedByName: string; reviewedByName?: string; reviewedAt?: string;
+  reviewNote?: string; restriction?: string; cancelled: boolean; lines: Line[];
+  items: { id: string; quantity: number; product: {name: string} }[];
+  history: { action: string; at: string; by: string; note?: string }[];
+};
+type Data = { allocations: Row[]; stock: { quantity: number; product: { id: string; name: string; sku: string } }[] };
+const field = "min-w-0 rounded-lg border border-slate-600 bg-slate-900 p-2 text-white";
+const date = (value: string) => new Date(value).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" });
 
 export default function NairobiAllocationReview({ branchId }: { branchId: string }) {
-  const [rows, setRows] = useState<Allocation[]>([]);
+  const router = useRouter();
+  const base = "/api/branches/" + encodeURIComponent(branchId) + "/nairobi-allocation-review";
+  const [data, setData] = useState<Data>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const base = `/api/branches/${encodeURIComponent(branchId)}/nairobi-allocation-review`;
   const load = useCallback(async () => {
-    const response = await fetch(base, { cache: "no-store" });
-    if (!response.ok) throw new Error("Could not load stock allocations.");
-    const payload = await response.json(); setRows(payload.allocations); setError("");
-  }, [base]);
-  useEffect(() => { void load().catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load stock allocations.")); }, [load]);
-  async function review(id: string) {
-    setBusy(id); setError("");
     try {
-      const response = await fetch(base, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, note: notes[id] || "" }) });
-      const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Could not save review.");
-      await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save review."); } finally { setBusy(null); }
-  }
-  return <section className="space-y-4 rounded-2xl border border-cyan-700/40 bg-slate-950 p-5 text-slate-100">
-    <h2 className="text-xl font-semibold">Nairobi receipt stock reviews</h2>
-    <p className="text-sm text-slate-400">Allocations have already changed the branch balance. Marking a record reviewed does not deduct stock again.</p>
-    {error && <p role="alert" className="text-red-300">{error}</p>}
-    {!rows.length && !error && <p className="text-slate-400">No allocations to review.</p>}
-    {rows.map((row) => <article key={row.id} className="space-y-3 rounded-xl border border-slate-700 p-4">
-      <div className="flex flex-wrap justify-between gap-2"><div><a className="font-semibold text-cyan-300 underline" href={`/receipts/${encodeURIComponent(row.receiptId)}`} target="_blank" rel="noreferrer">{row.receipt?.receiptNumber || row.receipt?.order.orderNumber || row.receiptId}</a><p className="text-sm text-slate-400">{row.receipt?.order.customerName || "Customer"} · Submitted by {row.submittedByName}</p></div><span className="text-sm">{row.reviewStatus === "REVIEWED" ? "Reviewed" : "Awaiting review"}</span></div>
-      <ul className="space-y-1 text-sm">{row.lines.map((line, index) => <li key={`${line.receiptLineId}-${index}`}>{line.productName}{line.sku ? ` (${line.sku})` : ""} × {line.quantity} · {line.source.toLowerCase()}{line.note ? ` · ${line.note}` : ""}</li>)}</ul>
-      {row.reviewStatus === "PENDING" ? <div className="flex flex-wrap gap-2"><input aria-label="Review note" className="min-w-48 flex-1 rounded border border-slate-600 bg-slate-900 px-3 py-2" placeholder="Optional review note" maxLength={1000} value={notes[row.id] || ""} onChange={(event) => setNotes((current) => ({ ...current, [row.id]: event.target.value }))} /><button type="button" disabled={Boolean(busy)} className="rounded bg-emerald-600 px-4 py-2 disabled:opacity-50" onClick={() => void review(row.id)}>{busy === row.id ? "Saving…" : "Mark reviewed"}</button></div> : <p className="text-sm text-emerald-300">Reviewed by {row.reviewedByName || "reviewer"}{row.reviewNote ? ` · ${row.reviewNote}` : ""}</p>}
-    </article>)}
+      const response = await fetch(base, { cache: "no-store" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error);
+      setData(body);
+      setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load reviews."); }
+  }, [base]);
+  useEffect(() => { void load(); }, [load]);
+  return <section className="my-5 space-y-4 rounded-2xl border border-cyan-900 bg-slate-950 p-5 text-white">
+    <div className="flex flex-wrap justify-between gap-2">
+      <h2 className="text-xl font-semibold">Nairobi receipt stock reviews</h2>
+      <button className="text-cyan-300" onClick={load}>Refresh</button>
+    </div>
+    <p className="text-sm text-slate-400">Accept keeps stock unchanged. Amend adjusts the stock difference. Reject returns deducted stock and asks staff to allocate again.</p>
+    {error ? <p role="alert">{error}</p> : !data ? "Loading reviews…" : !data.allocations.length ? "No allocations yet." :
+      data.allocations.map(row => <Review key={row.id + row.updatedAt} row={row} stock={data.stock} base={base} saved={() => { void load(); router.refresh(); }} />)}
   </section>;
+}
+
+function Review({ row, stock, base, saved }: { row: Row; stock: Data["stock"]; base: string; saved: () => void }) {
+  const [mode, setMode] = useState<"AMEND" | "REJECT" | null>(null);
+  const [lines, setLines] = useState(row.lines);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = row.reviewStatus === "PENDING" && !row.cancelled;
+  const change = (i: number, patch: Partial<Line>) => setLines(old => old.map((line, j) => i === j ? {...line, ...patch} : line));
+  async function submit(action: "ACCEPT" | "REJECT" | "AMEND") {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(base, { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: row.id, receiptId: row.receiptId, version: row.updatedAt, action, note,
+          lines: action === "AMEND" ? lines.map(line => ({ ...line, productId: line.source === "EXTERNAL" ? null : line.productId,
+            externalName: line.source === "EXTERNAL" ? line.externalName : null })) : undefined }) });
+      if (!response.ok) throw new Error((await response.json()).error);
+      saved();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save review."); setBusy(false); }
+  }
+  return <article className="space-y-3 rounded-xl border border-slate-700 p-4">
+    <div className="flex flex-wrap justify-between gap-2">
+      <a className="font-semibold text-cyan-300 underline" href={"/receipts/" + encodeURIComponent(row.receiptId)} target="_blank" rel="noreferrer">{row.number}</a>
+      <span className={row.reviewStatus === "REJECTED" ? "text-rose-300" : "text-slate-200"}>{row.cancelled ? "Cancelled" : pending ? "Awaiting review" : row.reviewStatus}</span>
+    </div>
+    <p className="text-sm text-slate-400">{row.customer} · Submitted by {row.submittedByName}</p>
+    {row.lines.map((line,i) => <div key={i}>{line.productName || line.productId} {line.sku && "(" + line.sku + ")"} × {line.quantity} · {line.source.toLowerCase()} {line.note}</div>)}
+    {row.reviewedByName && <p>Reviewed by {row.reviewedByName} {row.reviewedAt && date(row.reviewedAt)} · {row.reviewNote}</p>}
+    {!!row.history.length && <details><summary className="cursor-pointer text-cyan-300">Review history</summary>
+      {row.history.map((event,i) => <p key={i}>{date(event.at)} · {event.action} · {event.by} {event.note}</p>)}</details>}
+    {pending && (row.restriction ? <p className="text-amber-300">{row.restriction}</p> :
+      <fieldset disabled={busy} className="min-w-0 space-y-3">
+        {mode === "AMEND" && <>
+          <p>Change stock components only. Keep at least one line per receipt item.</p>
+          {lines.map((line,i) => <div key={i} className="grid gap-2 rounded-xl bg-slate-800 p-3 md:grid-cols-2">
+            <select aria-label="Receipt item" className={field} value={line.receiptLineId} onChange={e => change(i,{receiptLineId:e.target.value})}>
+              {row.items.map(item => <option key={item.id} value={item.id}>{item.product.name} × {item.quantity} sold</option>)}
+            </select>
+            <select aria-label="Source" className={field} value={line.source} onChange={e => change(i,{source:e.target.value as Line["source"]})}>
+              {["INTERNAL","EXTERNAL","EXCHANGE","DAMAGED"].map(s => <option key={s}>{s}</option>)}
+            </select>
+            {line.source === "EXTERNAL" ? <input className={field} placeholder="External product" value={line.externalName || ""} onChange={e => change(i,{externalName:e.target.value})}/> :
+              <select className={field} aria-label="Stock item" value={line.productId || ""} onChange={e => change(i,{productId:e.target.value})}>
+                <option value="">Choose stock</option>
+                {stock.map(({product,quantity}) => <option key={product.id} value={product.id}>{product.name} · {product.sku} · {quantity} available</option>)}
+              </select>}
+            <input className={field} type="number" min={1} aria-label="Quantity" value={line.quantity || ""} onChange={e => change(i,{quantity:Number(e.target.value)})}/>
+            <input className={field} placeholder="Exchange or damage reason" value={line.note || ""} onChange={e => change(i,{note:e.target.value})}/>
+            <button className="text-rose-300" onClick={() => setLines(lines.filter((_,j) => i !== j))}>Remove line</button>
+          </div>)}
+          <button className="text-cyan-300" onClick={() => setLines([...lines,{receiptLineId:row.items[0]?.id || "",source:"INTERNAL",quantity:1}])}>+ Add item</button>
+        </>}
+        {mode === "REJECT" && <p className="text-rose-300">Confirm to return deducted stock and send the reason to staff for reallocation.</p>}
+        <input className={field + " w-full"} maxLength={1000} placeholder={mode === "REJECT" ? "Reason for rejection (required)" : "Optional review note"} value={note} onChange={e => setNote(e.target.value)}/>
+        {error && <p role="alert" className="text-rose-300">{error}</p>}
+        <div className="flex flex-wrap gap-3">
+          <button disabled={mode === "REJECT" && !note.trim()} className={"rounded-lg px-4 py-2 disabled:opacity-50 " + (mode === "REJECT" ? "bg-rose-700" : "bg-emerald-700")} onClick={() => submit(mode || "ACCEPT")}>
+            {mode === "AMEND" ? "Save and approve amendment" : mode === "REJECT" ? "Confirm rejection" : "Accept"}
+          </button>
+          {mode ? <button onClick={() => { setMode(null); setLines(row.lines); setError(""); }}>Cancel</button> : <>
+            <button className="rounded-lg border border-cyan-700 px-4 text-cyan-300" onClick={() => setMode("AMEND")}>Amend</button>
+            <button className="rounded-lg border border-rose-700 px-4 text-rose-300" onClick={() => setMode("REJECT")}>Reject</button>
+          </>}
+        </div>
+      </fieldset>)}
+  </article>;
 }

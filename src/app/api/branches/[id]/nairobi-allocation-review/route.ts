@@ -1,60 +1,133 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRoleOrBenjamin } from "@/lib/api";
+import type { Prisma } from "@prisma/client";
+import { isBenjaminSupervisorEmail, requireRoleOrBenjamin } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { isDeliveryFeeLabel } from "@/lib/supportPricing";
+import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
+import { allocationLines, reviewOwners, reviewRestriction, reviseStock, validateAmendment } from "@/lib/nairobiStockReview";
 
+const error = (message: string, status = 409) => NextResponse.json({ error: message }, { status });
 async function access(shopId: string) {
   const auth = await requireRoleOrBenjamin(["ADMIN", "SUPERVISOR"]);
   if (!auth.ok) return auth;
-  if (auth.role !== "ADMIN" && process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true") return { ok: false as const, res: NextResponse.json({ error: "Admin review required" }, { status: 403 }) };
-  const actorId = (auth.session?.user as { id?: string } | undefined)?.id;
-  if (!actorId) return { ok: false as const, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  const actorId = auth.session?.user?.id;
+  if (!actorId) return { ok: false as const, res: error("Unauthorized", 401) };
   const shop = await prisma.shop.findFirst({ where: { id: shopId, platform: "POS", isActive: true }, select: { name: true, location: true } });
-  if (!shop || !/nairobi/i.test(`${shop.name} ${shop.location || ""}`)) return { ok: false as const, res: NextResponse.json({ error: "Nairobi branch not found" }, { status: 404 }) };
-  if (auth.isBenjamin && auth.role !== "ADMIN" && auth.role !== "SUPERVISOR") {
+  if (!shop || !/nairobi/i.test(shop.name + " " + shop.location)) return { ok: false as const, res: error("Nairobi branch not found", 404) };
+  if (auth.role !== "ADMIN") {
     const assigned = await prisma.userShop.findUnique({ where: { userId_shopId: { userId: actorId, shopId } }, select: { id: true } });
-    if (!assigned) return { ok: false as const, res: NextResponse.json({ error: "Not assigned to this branch" }, { status: 403 }) };
+    if (!assigned) return { ok: false as const, res: error("Not assigned to this branch", 403) };
   }
-  return { ok: true as const, actorId };
+  return { ok: true as const, actorId, admin: auth.role === "ADMIN" };
 }
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+const receiptSelect = {
+  id: true, issuedById: true, receiptNumber: true, data: true,
+  order: { select: { orderNumber: true, customerName: true, attendantId: true, status: true,
+    items: { select: { id: true, quantity: true, product: { select: { name: true } } } } } },
+} as const;
+type Params = { params: Promise<{ id: string }> };
+
+export async function GET(_req: Request, { params }: Params) {
   const { id: shopId } = await params;
   const gate = await access(shopId);
   if (!gate.ok) return gate.res;
-  const allocations = await prisma.nairobiReceiptStockAllocation.findMany({ where: { shopId }, orderBy: { createdAt: "desc" }, take: 100 });
-  const [receipts, users, products] = await Promise.all([
-    prisma.receipt.findMany({ where: { id: { in: allocations.map((item) => item.receiptId) } }, select: { id: true, receiptNumber: true, order: { select: { orderNumber: true, customerName: true } } } }),
-    prisma.user.findMany({ where: { id: { in: [...new Set(allocations.flatMap((item) => [item.submittedBy, ...(item.reviewedBy ? [item.reviewedBy] : [])]))] } }, select: { id: true, name: true } }),
-    prisma.product.findMany({ where: { id: { in: [...new Set(allocations.flatMap((item) => Array.isArray(item.lines) ? item.lines.flatMap((line) => line && typeof line === "object" && !Array.isArray(line) && typeof line.productId === "string" ? [line.productId] : []) : []))] } }, select: { id: true, name: true, sku: true } }),
+  const [open, closed, stock] = await Promise.all([
+    prisma.nairobiReceiptStockAllocation.findMany({ where: { shopId, reviewStatus: { in: ["PENDING", "REJECTED"] } }, orderBy: { updatedAt: "desc" } }),
+    prisma.nairobiReceiptStockAllocation.findMany({ where: { shopId, reviewStatus: { notIn: ["PENDING", "REJECTED"] } }, orderBy: { updatedAt: "desc" }, take: 100 }),
+    prisma.branchInventory.findMany({ where: { shopId }, select: { quantity: true, product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } } }),
   ]);
-  const receiptMap = new Map(receipts.map((item) => [item.id, item]));
-  const userMap = new Map(users.map((item) => [item.id, item.name]));
-  const productMap = new Map(products.map((item) => [item.id, item]));
-  return NextResponse.json({ allocations: allocations.map((item) => ({
-    ...item, receipt: receiptMap.get(item.receiptId) ?? null,
-    submittedByName: userMap.get(item.submittedBy) || "Staff member",
-    reviewedByName: item.reviewedBy ? userMap.get(item.reviewedBy) || "Reviewer" : null,
-    lines: Array.isArray(item.lines) ? item.lines.map((line) => {
-      if (!line || typeof line !== "object" || Array.isArray(line)) return line;
-      const product = typeof line.productId === "string" ? productMap.get(line.productId) : null;
-      return { ...line, productName: product?.name || line.externalName || "Item", sku: product?.sku || null };
-    }) : [],
-  })) }, { headers: { "Cache-Control": "private, no-store" } });
+  const rows = [...open, ...closed];
+  const [receipts, history] = await Promise.all([
+    prisma.receipt.findMany({ where: { id: { in: rows.map(row => row.receiptId) } }, select: receiptSelect }),
+    prisma.actionLog.findMany({
+      where: { entity: "NairobiReceiptStockAllocation", entityId: { in: rows.map(row => row.id) }, action: { in: ["ACCEPT", "REJECT", "AMEND", "RESUBMIT", "REVIEW"] } },
+      select: { entityId: true, action: true, createdAt: true, after: true, actor: { select: { name: true, email: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+  const receiptsById = new Map(receipts.map(r => [r.id, r]));
+  const ids = new Set<string>([gate.actorId]);
+  for (const row of rows) {
+    const receipt = receiptsById.get(row.receiptId);
+    if (receipt) reviewOwners(receipt, row.submittedBy).forEach(id => ids.add(id));
+    if (row.reviewedBy) ids.add(row.reviewedBy);
+  }
+  const users = await prisma.user.findMany({ where: { id: { in: [...ids] } }, select: { id: true, name: true, email: true } });
+  const names = new Map(users.map(u => [u.id, u.name || u.email]));
+  const benjamin = new Set(users.filter(u => isBenjaminSupervisorEmail(u.email)).map(u => u.id));
+  const products = new Map(stock.map(s => [s.product.id, s.product]));
+  const allocations = rows.map(row => {
+    const receipt = receiptsById.get(row.receiptId);
+    const restriction = receipt ? stockDeductionBlock(receipt) || reviewRestriction(gate.actorId, gate.admin, reviewOwners(receipt, row.submittedBy), benjamin) : "Receipt unavailable";
+    return {
+      ...row, restriction, cancelled: receipt?.order?.status === "CANCELED",
+      number: receipt?.receiptNumber || receipt?.order?.orderNumber || row.receiptId,
+      customer: receipt?.order?.customerName,
+      items: receipt?.order?.items.filter(i => !isDeliveryFeeLabel(i.product.name)) ?? [],
+      submittedByName: names.get(row.submittedBy) || row.submittedBy,
+      reviewedByName: row.reviewedBy ? names.get(row.reviewedBy) || row.reviewedBy : null,
+      history: history.filter(entry => entry.entityId === row.id).map(entry => ({
+        action: entry.action, at: entry.createdAt, by: entry.actor.name || entry.actor.email,
+        note: (entry.after as { note?: string } | null)?.note,
+      })),
+      lines: allocationLines.parse(row.lines).map(line => ({
+        ...line, productName: line.source === "EXTERNAL" ? line.externalName : products.get(line.productId!)?.name || line.productId,
+        sku: products.get(line.productId ?? "")?.sku,
+      })),
+    };
+  });
+  return NextResponse.json({ allocations, stock }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-const reviewInput = z.object({ id: z.string().min(1).max(200), note: z.string().trim().max(1000).optional() });
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const reviewInput = z.object({
+  id: z.string().min(1), receiptId: z.string().min(1), version: z.string().datetime(),
+  action: z.enum(["ACCEPT", "AMEND", "REJECT"]), note: z.string().trim().max(1000).optional(),
+  lines: allocationLines.optional(),
+});
+export async function PATCH(req: Request, { params }: Params) {
   const { id: shopId } = await params;
   const gate = await access(shopId);
   if (!gate.ok) return gate.res;
   const input = reviewInput.safeParse(await req.json().catch(() => null));
-  if (!input.success) return NextResponse.json({ error: "Invalid review details" }, { status: 400 });
-  const result = await prisma.$transaction(async (tx) => {
-    const updated = await tx.nairobiReceiptStockAllocation.updateMany({ where: { id: input.data.id, shopId, reviewStatus: "PENDING" }, data: { reviewStatus: "REVIEWED", reviewedBy: gate.actorId, reviewedAt: new Date(), reviewNote: input.data.note || null } });
-    if (updated.count !== 1) return false;
-    await tx.actionLog.create({ data: { actorId: gate.actorId, entity: "NairobiReceiptStockAllocation", entityId: input.data.id, action: "REVIEW", after: { shopId, note: input.data.note || null } } });
-    return true;
-  });
-  return result ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Allocation was not found or was already reviewed." }, { status: 409 });
+  if (!input.success) return error("Invalid review. Refresh and check quantities and products.", 400);
+  const { id, receiptId, version, action, note, lines } = input.data;
+  if (action === "REJECT" && !note) return error("Explain what staff need to correct.", 400);
+  try {
+    return await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${receiptId} FOR UPDATE`;
+      const row = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId } });
+      if (!row || row.id !== id || row.shopId !== shopId || row.reviewStatus !== "PENDING" || row.updatedAt.toISOString() !== version) {
+        return error("This allocation changed. Reload before reviewing.");
+      }
+      const receipt = await tx.receipt.findUnique({ where: { id: receiptId }, select: receiptSelect });
+      if (!receipt?.order) return error("Receipt no longer available.");
+      const owners = reviewOwners(receipt, row.submittedBy);
+      const benjamin = await tx.user.findMany({ where: { id: { in: [...owners, gate.actorId] }, email: { equals: "benjamin@betech.co.ke", mode: "insensitive" } }, select: { id: true } });
+      const restriction = reviewRestriction(gate.actorId, gate.admin, owners, new Set(benjamin.map(u => u.id)));
+      if (restriction) return error(restriction, 403);
+      const blocked = stockDeductionBlock(receipt);
+      if (blocked) return error(blocked);
+      const previous = allocationLines.parse(row.lines);
+      if (action === "AMEND") {
+        if (!lines) return error("Provide the corrected allocation.", 400);
+        validateAmendment(receipt.order.items.filter(i => !isDeliveryFeeLabel(i.product.name)).map(i => i.id), lines);
+      }
+      const status = { ACCEPT: "ACCEPTED", REJECT: "REJECTED", AMEND: "AMENDED" }[action];
+      const reviewed = await tx.nairobiReceiptStockAllocation.updateMany({
+        where: { id, shopId, reviewStatus: "PENDING", updatedAt: row.updatedAt },
+        data: { reviewStatus: status, reviewedBy: gate.actorId, reviewedAt: new Date(), reviewNote: note || null,
+          ...(action === "AMEND" ? { lines: lines as Prisma.InputJsonValue } : {}) },
+      });
+      if (!reviewed.count) return error("Allocation already reviewed.");
+      if (action !== "ACCEPT") await reviseStock(tx, shopId, receiptId, gate.actorId, previous, action === "AMEND" ? lines! : []);
+      await tx.actionLog.create({ data: {
+        actorId: gate.actorId, entity: "NairobiReceiptStockAllocation", entityId: id, action,
+        before: { lines: previous, status: row.reviewStatus } as Prisma.InputJsonValue,
+        after: { shopId, receiptId, status, note: note || null, lines: action === "AMEND" ? lines : action === "REJECT" ? [] : previous } as Prisma.InputJsonValue,
+      } });
+      return NextResponse.json({ ok: true, status });
+    });
+  } catch (cause) { return error(cause instanceof Error && !cause.message.includes("prisma") ? cause.message : "Could not save review. Refresh and try again."); }
 }

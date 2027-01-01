@@ -365,7 +365,7 @@ export default async function BranchWorkspacePage({
         <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} allowNairobiAllocation={!/nairobi/i.test(`${branch.name} ${branch.location || ""}`)} />
       </section>
       {role === "ADMIN" && /mombasa/i.test(`${branch.name} ${branch.location || ""}`) ? <TransferToNairobi branchId={branch.id} stock={inventory} /> : null}
-      {(role === "ADMIN" || process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true") && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
+      {(role === "ADMIN" || role === "SUPERVISOR") && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
       <BranchInventoryPanel
         branchId={branch.id}
         initialRows={inventory}
