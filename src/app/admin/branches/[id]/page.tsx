@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import BranchInventoryPanel from "./BranchInventoryPanel";
 import ReceiptStockReviewPanel from "./ReceiptStockReviewPanel";
 import TransferToNairobi from "./TransferToNairobi";
+import NairobiAllocationReview from "./NairobiAllocationReview";
 
 export const dynamic = "force-dynamic";
 
@@ -356,6 +357,7 @@ export default async function BranchWorkspacePage({
         <ReceiptStockReviewPanel branchId={branch.id} checks={receiptChecks} products={products.map((product) => ({ id: product.id, name: product.name, sku: product.sku }))} />
       </section>
       {role === "ADMIN" && /mombasa/i.test(`${branch.name} ${branch.location || ""}`) ? <TransferToNairobi branchId={branch.id} stock={inventory} /> : null}
+      {process.env.NAIROBI_STOCK_ALLOCATION_ENABLED === "true" && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
       <BranchInventoryPanel
         branchId={branch.id}
         initialRows={inventory}

@@ -1,0 +1,83 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { requireRole } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
+import { resolveTargetUserId } from "@/lib/resolveTargetUser";
+import { isDeliveryFeeLabel } from "@/lib/supportPricing";
+import { validateNairobiAllocation } from "@/lib/nairobiStockAllocation";
+
+const input = z.object({
+  receiptId: z.string().min(1).max(200),
+  lines: z.array(z.object({
+    receiptLineId: z.string().min(1).max(200),
+    source: z.enum(["INTERNAL", "EXTERNAL", "EXCHANGE", "DAMAGED"]),
+    quantity: z.number().int().positive().max(100000),
+    productId: z.string().max(200).nullable().optional(),
+    externalName: z.string().trim().max(255).nullable().optional(),
+    note: z.string().trim().max(1000).nullable().optional(),
+  })).min(1).max(200),
+});
+
+async function gate(req: Request, shopId: string) {
+  const auth = await requireRole(["ADMIN", "SUPERVISOR", "ATTENDANT"]);
+  if (!auth.ok) return auth;
+  const identity = await resolveTargetUserId(req, { allowedImpersonationRoles: ["ADMIN", "SUPERVISOR"] });
+  const actorId = identity.actorId;
+  const userId = identity.resolvedUserId;
+  if (!actorId || !userId) return { ok: false as const, res: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  const shop = await prisma.shop.findFirst({ where: { id: shopId, platform: "POS", isActive: true }, select: { name: true, location: true } });
+  if (!shop || !/nairobi/i.test(`${shop.name} ${shop.location || ""}`)) return { ok: false as const, res: NextResponse.json({ error: "Nairobi branch not found" }, { status: 404 }) };
+  const privileged = (auth.role === "ADMIN" || auth.role === "SUPERVISOR") && actorId === userId;
+  if (!privileged && !await prisma.userShop.findUnique({ where: { userId_shopId: { userId, shopId } }, select: { id: true } })) return { ok: false as const, res: NextResponse.json({ error: "Not assigned to this branch" }, { status: 403 }) };
+  return { ok: true as const, actorId, userId, privileged };
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The UI, review and payroll integration must be deployed together before
+  // this endpoint is enabled; partial rollout could change stock without
+  // applying the agreed commission rules.
+  if (process.env.NAIROBI_STOCK_ALLOCATION_ENABLED !== "true") return NextResponse.json({ error: "Nairobi stock allocation is not enabled yet." }, { status: 503 });
+  const { id: shopId } = await params;
+  const auth = await gate(req, shopId);
+  if (!auth.ok) return auth.res;
+  const parsed = input.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Check the receipt and allocation details." }, { status: 400 });
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // A receipt row lock serializes this action with concurrent submissions.
+      await tx.$queryRaw`SELECT id FROM "Receipt" WHERE id = ${parsed.data.receiptId} FOR UPDATE`;
+      const receipt = await tx.receipt.findFirst({
+        where: { id: parsed.data.receiptId, order: { shopId, status: { not: "CANCELED" } }, ...(auth.privileged ? {} : { OR: [{ issuedById: auth.userId }, { order: { attendantId: auth.userId } }] }) },
+        select: { id: true, receiptNumber: true, order: { select: { orderNumber: true, items: { select: { id: true, quantity: true, product: { select: { name: true } } } } } } },
+      });
+      if (!receipt) throw new Error("Receipt not found for this branch and account.");
+      const existing = await tx.nairobiReceiptStockAllocation.findUnique({ where: { receiptId: receipt.id }, select: { id: true } });
+      if (existing) throw new Error("This receipt has already been allocated. Contact an administrator for a correction.");
+      // Automatic branch deductions and the older Mombasa-style workflow use
+      // this reference; refuse a second deduction rather than guessing a match.
+      const existingMovement = await tx.branchStockMovement.findFirst({ where: { shopId, OR: [
+        { reference: { startsWith: `KIT-RECEIPT:${receipt.id}` } },
+        { reference: `RECEIPT:${receipt.receiptNumber || receipt.order.orderNumber}` },
+      ], type: "SALE", quantityDelta: { lt: 0 } }, select: { id: true } });
+      if (existingMovement) throw new Error("Stock has already been deducted for this receipt. Ask an administrator to review it.");
+      const receiptLines = receipt.order.items.filter((item) => !isDeliveryFeeLabel(item.product.name)).map((item) => ({ id: item.id, quantity: item.quantity }));
+      const checked = validateNairobiAllocation(receiptLines, parsed.data.lines);
+      if (!checked.complete) throw new Error("Account for the full quantity of every receipt item before saving.");
+      const reference = `NAIROBI-RECEIPT:${receipt.id}`;
+      for (const item of checked.deductions) {
+        const changed = await tx.branchInventory.updateMany({ where: { shopId, productId: item.productId, quantity: { gte: item.quantity } }, data: { quantity: { decrement: item.quantity } } });
+        if (changed.count !== 1) throw new Error("An internal item is unavailable or has insufficient stock. Refresh and try again.");
+        await tx.branchStockMovement.create({ data: { shopId, productId: item.productId, quantityDelta: -item.quantity, type: "SALE", reference, actorId: auth.actorId, note: "Nairobi receipt allocation" } });
+      }
+      const allocation = await tx.nairobiReceiptStockAllocation.create({ data: { receiptId: receipt.id, shopId, lines: parsed.data.lines as Prisma.InputJsonValue, submittedBy: auth.actorId } });
+      await tx.actionLog.create({ data: { actorId: auth.actorId, entity: "NairobiReceiptStockAllocation", entityId: allocation.id, action: "SUBMIT", after: { receiptId: receipt.id, shopId, staffId: auth.userId, lines: parsed.data.lines } as Prisma.InputJsonValue } });
+      return { id: allocation.id, receiptId: receipt.id, status: allocation.reviewStatus };
+    });
+    return NextResponse.json({ ok: true, allocation: result }, { status: 201 });
+  } catch (error) {
+    console.error("[nairobi-allocation] failed", error);
+    const message = error instanceof Error && !(error instanceof Prisma.PrismaClientKnownRequestError) ? error.message : "Could not save the allocation. Please retry.";
+    return NextResponse.json({ error: message }, { status: 409 });
+  }
+}

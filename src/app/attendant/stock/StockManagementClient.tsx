@@ -456,7 +456,7 @@ export default function StockManagementClient({
           [
             ["deduct", "Deduct stock"],
             ["weekly", "Weekly stock take"],
-            ["available", "Available Mombasa stock"],
+            ["available", `Available ${branch.name} stock`],
             ["restock", "Request restock"],
             ["deduction", "Report loss / damage"],
           ] as Array<[StockSection, string]>
@@ -565,7 +565,7 @@ export default function StockManagementClient({
             <h2 className="text-xl font-semibold">Products waiting acceptance</h2>
             <p className="mt-1 text-sm text-slate-400">
               These are admin-entered deliveries. Confirming moves each item into
-              Available Mombasa stock.
+              available {branch.name} stock.
             </p>
           </div>
           {requests.some((request) => request.status === "APPROVED") ? (
@@ -722,7 +722,7 @@ export default function StockManagementClient({
       <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold">Available Mombasa stock</h2>
+            <h2 className="text-xl font-semibold">Available {branch.name} stock</h2>
             <p className="mt-1 text-sm text-slate-400">
               Open any product to see only its own receipt sales, supplies,
               adjustments, and incidents.

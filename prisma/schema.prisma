@@ -1163,6 +1163,23 @@ model BranchStockMovement {
   @@index([shopId, reference])
 }
 
+/// One submitted Nairobi receipt allocation; stock movements retain the audit trail.
+model NairobiReceiptStockAllocation {
+  id          String   @id @default(cuid())
+  receiptId   String   @unique
+  shopId      String
+  lines       Json
+  submittedBy String
+  reviewStatus String  @default("PENDING")
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  reviewNote  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([shopId, reviewStatus, createdAt])
+}
+
 model ProductCatalogueSettings {
   id                   String   @id @default("default")
   installationBand1Max Float    @default(50000)
