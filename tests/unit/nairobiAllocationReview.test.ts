@@ -1,8 +1,10 @@
-import { PATCH } from "@/app/api/branches/[id]/nairobi-allocation-review/route";
+import { GET, PATCH } from "@/app/api/branches/[id]/nairobi-allocation-review/route";
 import { prisma } from "@/lib/prisma";
 import { requireRoleOrBenjamin } from "@/lib/api";
-jest.mock("@/lib/api", () => ({requireRoleOrBenjamin:jest.fn()}));
+jest.mock("@/lib/api", () => ({requireRoleOrBenjamin:jest.fn(),isBenjaminSupervisorEmail:jest.fn()}));
 jest.mock("@/lib/prisma", () => ({prisma:{
+  nairobiReceiptStockAllocation:{findMany:jest.fn()},receipt:{findMany:jest.fn()},actionLog:{findMany:jest.fn()},
+  branchInventory:{findMany:jest.fn()},user:{findMany:jest.fn()},
   shop:{findFirst:jest.fn().mockResolvedValue({name:"Nairobi"})},
   userShop:{findUnique:jest.fn()}, $transaction:jest.fn(),
 }}));
@@ -75,4 +77,24 @@ test("amend changes only the difference and ignores external lines",async()=>{
   expect(tx.branchInventory.updateMany).toHaveBeenCalledWith({where:{shopId:"n",productId:"p",quantity:{gte:1}},data:{quantity:{increment:-1}}});
   tx.branchInventory.updateMany.mockResolvedValueOnce({count:0});
   expect((await review("AMEND",{lines})).status).toBe(409);
+});
+
+test("includes cancellation details and prior decisions in the correct receipt timeline",async()=>{
+  (prisma.nairobiReceiptStockAllocation.findMany as jest.Mock).mockResolvedValue([row]);
+  (prisma.receipt.findMany as jest.Mock).mockResolvedValue([{...receipt,id:"r",data:{cancellation:{}}}]);
+  (prisma.branchInventory.findMany as jest.Mock).mockResolvedValue([]);
+  (prisma.user.findMany as jest.Mock).mockResolvedValue([]);
+  const event = {createdAt:new Date(),actor:{name:"Mary"}};
+  (prisma.actionLog.findMany as jest.Mock).mockResolvedValue([
+    {...event,entity:"Receipt",entityId:"r",action:"CANCELLED_AND_CALCULATIONS_REVERSED",after:{reason:"Duplicate"}},
+    {...event,entity:"NairobiReceiptStockAllocation",entityId:"a",action:"RESUBMIT",after:{lines:[line]}},
+    {...event,entity:"NairobiReceiptStockAllocation",entityId:"a",action:"REJECT",after:{note:"Wrong item"}},
+  ]);
+  const result = await GET(new Request("http://localhost"),{params:Promise.resolve({id:"n"})});
+  const {allocations} = await result.json();
+  expect(allocations[0]).toMatchObject({cancelled:true,history:[
+    {action:"CANCELLED",by:"Mary",note:"Duplicate"},
+    {action:"RESUBMIT",items:["p × 2 · internal"]},
+    {action:"REJECT",note:"Wrong item"},
+  ]});
 });

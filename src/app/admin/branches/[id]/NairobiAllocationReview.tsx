@@ -9,17 +9,35 @@ type Row = {
   reviewStatus: string; submittedByName: string; reviewedByName?: string; reviewedAt?: string;
   reviewNote?: string; restriction?: string; cancelled: boolean; lines: Line[];
   items: { id: string; quantity: number; product: {name: string} }[];
-  history: { action: string; at: string; by: string; note?: string }[];
+  history: { action: string; at: string; by: string; items?: string[]; note?: string }[];
 };
 type Data = { allocations: Row[]; stock: { quantity: number; product: { id: string; name: string; sku: string } }[] };
 const field = "min-w-0 rounded-lg border border-slate-600 bg-slate-900 p-2 text-white";
 const date = (value: string) => new Date(value).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" });
+
+const labels: Record<string, string> = {
+  SUBMIT: "Submitted", RESUBMIT: "Resubmitted", REVIEW: "Reviewed", ACCEPT: "Accepted",
+  REJECT: "Rejected", AMEND: "Amended", CANCELLED: "Cancelled",
+};
+const awaiting = (row: Row) => !row.cancelled && row.reviewStatus === "PENDING";
+const archived = (row: Row) => !awaiting(row) || row.history.some(e => e.action !== "SUBMIT");
+const latest = (row: Row) => Date.parse(row.history[0]?.at || row.updatedAt);
 
 export default function NairobiAllocationReview({ branchId }: { branchId: string }) {
   const router = useRouter();
   const base = "/api/branches/" + encodeURIComponent(branchId) + "/nairobi-allocation-review";
   const [data, setData] = useState<Data>();
   const [error, setError] = useState("");
+  const [history, showHistory] = useState(false);
+  const [query, search] = useState("");
+  const [limit, setLimit] = useState(25);
+  const pending = data?.allocations.filter(awaiting) ?? [];
+  const past = data?.allocations.filter(archived).sort((a,b) => latest(b) - latest(a)) ?? [];
+  const visible = history ? past.filter(row => [
+    row.number, row.customer, row.submittedByName, row.reviewedByName, row.reviewStatus,
+    row.cancelled ? "Cancelled" : "", row.reviewNote,
+    ...row.history.flatMap(e => [labels[e.action], e.by, e.note]),
+  ].join(" ").toLowerCase().includes(query.trim().toLowerCase())) : pending;
   const load = useCallback(async () => {
     try {
       const response = await fetch(base, { cache: "no-store" });
@@ -35,19 +53,27 @@ export default function NairobiAllocationReview({ branchId }: { branchId: string
       <h2 className="text-xl font-semibold">Nairobi receipt stock reviews</h2>
       <button className="text-cyan-300" onClick={load}>Refresh</button>
     </div>
-    <p className="text-sm text-slate-400">Accept keeps stock unchanged. Amend adjusts the stock difference. Reject returns deducted stock and asks staff to allocate again.</p>
-    {error ? <p role="alert">{error}</p> : !data ? "Loading reviews…" : !data.allocations.length ? "No allocations yet." :
-      data.allocations.map(row => <Review key={row.id + row.updatedAt} row={row} stock={data.stock} base={base} saved={() => { void load(); router.refresh(); }} />)}
+    <div className="flex flex-wrap gap-2">
+      {[false,true].map(tab => <button key={String(tab)} type="button" aria-pressed={history === tab}
+        className={history === tab ? "rounded-lg bg-emerald-400 px-4 py-2 text-slate-950" : "rounded-lg border border-slate-600 px-4 py-2"}
+        onClick={() => showHistory(tab)}>{tab ? "History (" + past.length + ")" : "Awaiting review (" + pending.length + ")"}</button>)}
+    </div>
+    {history ? <input className={field + " w-full"} placeholder="Search history by receipt, customer, staff, status or reason"
+      value={query} onChange={e => { search(e.target.value); setLimit(25); }} /> :
+      <p className="text-sm text-slate-400">Accept keeps stock unchanged. Amend adjusts the stock difference. Reject returns deducted stock and asks staff to allocate again.</p>}
+    {error ? <p role="alert">{error}</p> : !data ? "Loading reviews…" : !visible.length ? (history ? "No matching history." : "No receipts awaiting review.") :
+      visible.slice(0,history ? limit : undefined).map(row => <Review readOnly={history} key={row.id + row.updatedAt} row={row} stock={data.stock} base={base} saved={() => { void load(); router.refresh(); }} />)}
+    {history && visible.length > limit && <button className="text-cyan-300" onClick={() => setLimit(limit + 25)}>Show older receipts</button>}
   </section>;
 }
 
-function Review({ row, stock, base, saved }: { row: Row; stock: Data["stock"]; base: string; saved: () => void }) {
+function Review({ row, stock, base, saved, readOnly }: { readOnly: boolean; row: Row; stock: Data["stock"]; base: string; saved: () => void }) {
   const [mode, setMode] = useState<"AMEND" | "REJECT" | null>(null);
   const [lines, setLines] = useState(row.lines);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const pending = row.reviewStatus === "PENDING" && !row.cancelled;
+  const pending = awaiting(row);
   const change = (i: number, patch: Partial<Line>) => setLines(old => old.map((line, j) => i === j ? {...line, ...patch} : line));
   async function submit(action: "ACCEPT" | "REJECT" | "AMEND") {
     setBusy(true);
@@ -69,9 +95,9 @@ function Review({ row, stock, base, saved }: { row: Row; stock: Data["stock"]; b
     <p className="text-sm text-slate-400">{row.customer} · Submitted by {row.submittedByName}</p>
     {row.lines.map((line,i) => <div key={i}>{line.productName || line.productId} {line.sku && "(" + line.sku + ")"} × {line.quantity} · {line.source.toLowerCase()} {line.note}</div>)}
     {row.reviewedByName && <p>Reviewed by {row.reviewedByName} {row.reviewedAt && date(row.reviewedAt)} · {row.reviewNote}</p>}
-    {!!row.history.length && <details><summary className="cursor-pointer text-cyan-300">Review history</summary>
-      {row.history.map((event,i) => <p key={i}>{date(event.at)} · {event.action} · {event.by} {event.note}</p>)}</details>}
-    {pending && (row.restriction ? <p className="text-amber-300">{row.restriction}</p> :
+    {!!row.history.length && <details open={readOnly}><summary className="cursor-pointer text-cyan-300">Review history</summary>
+      {row.history.map((event,i) => <p key={i}>{date(event.at)} · {labels[event.action] || event.action} · {event.by} {event.note && " — " + event.note}{!!event.items?.length && <span className="block pl-4 text-sm text-slate-400">{event.items.join(", ")}</span>}</p>)}</details>}
+    {pending && !readOnly && (row.restriction ? <p className="text-amber-300">{row.restriction}</p> :
       <fieldset disabled={busy} className="min-w-0 space-y-3">
         {mode === "AMEND" && <>
           <p>Change stock components only. Keep at least one line per receipt item.</p>

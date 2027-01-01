@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { isBenjaminSupervisorEmail, requireRoleOrBenjamin } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { isDeliveryFeeLabel } from "@/lib/supportPricing";
+import { isReceiptCancelledForSales } from "@/lib/receiptSalesEligibility";
 import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import { allocationLines, reviewOwners, reviewRestriction, reviseStock, validateAmendment } from "@/lib/nairobiStockReview";
 
@@ -33,17 +34,19 @@ export async function GET(_req: Request, { params }: Params) {
   const { id: shopId } = await params;
   const gate = await access(shopId);
   if (!gate.ok) return gate.res;
-  const [open, closed, stock] = await Promise.all([
-    prisma.nairobiReceiptStockAllocation.findMany({ where: { shopId, reviewStatus: { in: ["PENDING", "REJECTED"] } }, orderBy: { updatedAt: "desc" } }),
-    prisma.nairobiReceiptStockAllocation.findMany({ where: { shopId, reviewStatus: { notIn: ["PENDING", "REJECTED"] } }, orderBy: { updatedAt: "desc" }, take: 100 }),
+  const [rows, stock] = await Promise.all([
+    prisma.nairobiReceiptStockAllocation.findMany({ where: { shopId }, orderBy: { updatedAt: "desc" } }),
     prisma.branchInventory.findMany({ where: { shopId }, select: { quantity: true, product: { select: { id: true, name: true, sku: true } } }, orderBy: { product: { name: "asc" } } }),
   ]);
-  const rows = [...open, ...closed];
+
   const [receipts, history] = await Promise.all([
     prisma.receipt.findMany({ where: { id: { in: rows.map(row => row.receiptId) } }, select: receiptSelect }),
     prisma.actionLog.findMany({
-      where: { entity: "NairobiReceiptStockAllocation", entityId: { in: rows.map(row => row.id) }, action: { in: ["ACCEPT", "REJECT", "AMEND", "RESUBMIT", "REVIEW"] } },
-      select: { entityId: true, action: true, createdAt: true, after: true, actor: { select: { name: true, email: true } } },
+      where: { OR: [
+        { entity: "NairobiReceiptStockAllocation", entityId: { in: rows.map(row => row.id) }, action: { in: ["SUBMIT", "ACCEPT", "REJECT", "AMEND", "RESUBMIT", "REVIEW"] } },
+        { entity: "Receipt", entityId: { in: rows.map(row => row.receiptId) }, action: "CANCELLED_AND_CALCULATIONS_REVERSED" },
+      ] },
+      select: { entity: true, entityId: true, action: true, createdAt: true, after: true, actor: { select: { name: true, email: true } } },
       orderBy: { createdAt: "desc" },
     }),
   ]);
@@ -58,20 +61,36 @@ export async function GET(_req: Request, { params }: Params) {
   const names = new Map(users.map(u => [u.id, u.name || u.email]));
   const benjamin = new Set(users.filter(u => isBenjaminSupervisorEmail(u.email)).map(u => u.id));
   const products = new Map(stock.map(s => [s.product.id, s.product]));
+  const allocationIds = new Map(rows.map(row => [row.receiptId, row.id]));
+  const timelines = new Map<string, { action: string; at: Date; by: string; note?: string; items: string[] }[]>();
+  for (const event of history) {
+    const cancellation = event.entity === "Receipt";
+    const id = cancellation ? allocationIds.get(event.entityId) : event.entityId;
+    if (!id) continue;
+    const after = event.after as { reason?: string; reasonCode?: string; note?: string; lines?: unknown } | null;
+    const lines = allocationLines.safeParse(after?.lines);
+    const timeline = timelines.get(id) ?? [];
+    timeline.push({
+      action: cancellation ? "CANCELLED" : event.action, at: event.createdAt, by: event.actor.name || event.actor.email || "Unknown user",
+      note: cancellation ? after?.reason || after?.reasonCode?.replaceAll("_", " ") : after?.note,
+      items: lines.success ? lines.data.map(line => {
+        const product = products.get(line.productId || "");
+        return ((line.source === "EXTERNAL" && line.externalName) || product?.name || line.productId) + " × " + line.quantity + " · " + line.source.toLowerCase();
+      }) : [],
+    });
+    timelines.set(id, timeline);
+  }
   const allocations = rows.map(row => {
     const receipt = receiptsById.get(row.receiptId);
     const restriction = receipt ? stockDeductionBlock(receipt) || reviewRestriction(gate.actorId, gate.admin, reviewOwners(receipt, row.submittedBy), benjamin) : "Receipt unavailable";
     return {
-      ...row, restriction, cancelled: receipt?.order?.status === "CANCELED",
+      ...row, restriction, cancelled: isReceiptCancelledForSales(receipt),
       number: receipt?.receiptNumber || receipt?.order?.orderNumber || row.receiptId,
       customer: receipt?.order?.customerName,
       items: receipt?.order?.items.filter(i => !isDeliveryFeeLabel(i.product.name)) ?? [],
       submittedByName: names.get(row.submittedBy) || row.submittedBy,
       reviewedByName: row.reviewedBy ? names.get(row.reviewedBy) || row.reviewedBy : null,
-      history: history.filter(entry => entry.entityId === row.id).map(entry => ({
-        action: entry.action, at: entry.createdAt, by: entry.actor.name || entry.actor.email,
-        note: (entry.after as { note?: string } | null)?.note,
-      })),
+      history: timelines.get(row.id) ?? [],
       lines: allocationLines.parse(row.lines).map(line => ({
         ...line, productName: line.source === "EXTERNAL" ? line.externalName : products.get(line.productId!)?.name || line.productId,
         sku: products.get(line.productId ?? "")?.sku,
