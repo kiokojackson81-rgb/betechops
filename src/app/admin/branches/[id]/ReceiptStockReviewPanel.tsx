@@ -1,5 +1,6 @@
 "use client";
 
+import AdminReceiptAllocation from "./AdminReceiptAllocation";
 import { useState } from "react";
 
 type Check = {
@@ -22,7 +23,7 @@ type Product = { id: string; name: string; sku: string };
 // A permanent-delete control is deliberately limited to these exact records.
 const testReceiptIds = new Set(["cmx62ew150005jm08zt5epead", "cmx5t1l010007jn086jrzt32y"]);
 
-export default function ReceiptStockReviewPanel({ branchId, checks, products, allowNairobiAllocation = true }: { branchId: string; checks: Check[]; products: Product[]; allowNairobiAllocation?: boolean }) {
+export default function ReceiptStockReviewPanel({ branchId, checks, products, adminAllocation = false, allowNairobiAllocation = true }: { branchId: string; checks: Check[]; products: Product[]; adminAllocation?: boolean; allowNairobiAllocation?: boolean }) {
   const [liveChecks, setLiveChecks] = useState(checks);
   const [openId, setOpenId] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -206,7 +207,7 @@ export default function ReceiptStockReviewPanel({ branchId, checks, products, al
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setOpenId(isOpen ? null : check.id)} className="rounded-lg border border-cyan-400/40 px-3 py-1.5 text-sm font-semibold text-cyan-200">{isOpen ? "Close preview" : "Preview"}</button>
-            {check.status === "WAITING" ? <a href={`/attendant/online/stock?shopId=${encodeURIComponent(branchId)}&section=deduct`} className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-semibold text-slate-950">Allocate / deduct stock</a> : null}
+            {check.status === "WAITING" ? adminAllocation ? <AdminReceiptAllocation branchId={branchId} receiptId={check.id} /> : <a href={`/attendant/online/stock?shopId=${encodeURIComponent(branchId)}&section=deduct`} className="rounded-lg bg-emerald-400 px-3 py-1.5 text-sm font-semibold text-slate-950">Allocate / deduct stock</a> : null}
             {allowNairobiAllocation && check.status === "WAITING" ? <button type="button" disabled={busyId === check.id} onClick={() => void allocateFromNairobi(check)} className="rounded-lg border border-sky-300/50 px-3 py-1.5 text-sm font-semibold text-sky-200 hover:bg-sky-300/10 disabled:opacity-50">Allocated from Nairobi</button> : null}
             {view === "HISTORY" && check.review?.status === "ACCEPTED" && !check.allocatedFromNairobi ? <button type="button" disabled={busyId === check.id} onClick={() => void reopenAcceptedDeduction(check)} className="rounded-lg border border-amber-300/50 px-3 py-1.5 text-sm font-semibold text-amber-100 disabled:opacity-50">Reopen & restore stock</button> : null}
             {testReceiptIds.has(check.id) ? <button type="button" disabled={busyId === check.id} onClick={() => void deleteTestReceipt(check)} className="rounded-lg border border-rose-400/50 px-3 py-1.5 text-sm font-semibold text-rose-200 disabled:opacity-50">Delete test receipt</button> : null}

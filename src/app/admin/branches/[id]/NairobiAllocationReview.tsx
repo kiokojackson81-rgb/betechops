@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import AdminReceiptAllocation from "./AdminReceiptAllocation";
 import { perUnit, type Sold } from "@/lib/stockKitUnit";
 import type { NairobiAllocationLine } from "@/lib/nairobiStockAllocation";
 
@@ -90,6 +91,8 @@ export default function NairobiAllocationReview({ branchId }: { branchId: string
       <p className="text-sm text-slate-400">Accept keeps stock unchanged. Amend adjusts the stock difference. Reject returns deducted stock and asks staff to allocate again.</p>}
     {error ? <p role="alert">{error}</p> : !data ? "Loading reviews…" : !visible.length ? (history ? "No matching history." : "No receipts awaiting review.") :
       visible.slice(0,history ? limit : undefined).map(row => <div key={row.id + row.updatedAt}><Review readOnly={history} row={row} stock={data.stock} base={base} saved={() => { void load(); router.refresh(); }} />
+        {history && data.admin && !row.cancelled && ["PARTIAL","REJECTED"].includes(row.reviewStatus) &&
+          <AdminReceiptAllocation branchId={branchId} receiptId={row.receiptId} retry={row.reviewStatus==="REJECTED"} partial={row.reviewStatus==="PARTIAL"} />}
         {history && data.admin && !row.cancelled && ["ACCEPTED","AMENDED","REVIEWED"].includes(row.reviewStatus) &&
           row.items.map(item=>{
             const parts = perUnit(item,row.lines);

@@ -1,3 +1,4 @@
+import { requireRole } from "@/lib/api";
 import { GET, POST } from "@/app/api/branches/[id]/nairobi-allocations/route";
 import { prisma } from "@/lib/prisma";
 
@@ -148,4 +149,30 @@ test("first kit accepts multiple component quantities only with explicit kit sel
   body.kitIds=["line1"];
   expect((await post()).status).toBe(201);
   expect(tx.branchInventory.updateMany).toHaveBeenCalledTimes(2);
+});
+
+test("direct admin allocates another seller's branch receipt without an assignment or pilot flag",async()=>{
+  delete process.env.NAIROBI_STOCK_ALLOCATION_ENABLED;
+  const params=Promise.resolve({id:"nairobi"});
+  const url=request().url+"?branch=1&receiptId=r1";
+  const order={status:"COMPLETED",attendantId:"seller",items:[{id:"line1",quantity:1,product:{name:"Panel"}}]};
+  const receipt={id:"r1",receiptNumber:"R1",issuedById:"issuer",order};
+  (requireRole as jest.Mock).mockResolvedValueOnce({ok:true,role:"ADMIN"}).mockResolvedValueOnce({ok:true,role:"ADMIN"});
+  (prisma.receipt.findFirst as jest.Mock).mockResolvedValueOnce(receipt);
+  (prisma.branchInventory.findMany as jest.Mock).mockResolvedValueOnce([]);
+  (prisma.nairobiReceiptStockAllocation.findUnique as jest.Mock).mockResolvedValueOnce(null);
+  (prisma.branchStockMovement.findFirst as jest.Mock).mockResolvedValueOnce(null);
+  tx.receipt.findFirst.mockResolvedValueOnce(receipt);
+  expect((await GET(new Request(url),{params})).status).toBe(200);
+  expect((await POST(new Request(url,{method:"POST",body:await request().text()}),{params})).status).toBe(201);
+  expect(prisma.userShop.findUnique).not.toHaveBeenCalled();
+  for(const lookup of [prisma.receipt.findFirst,tx.receipt.findFirst]){
+    expect((lookup as jest.Mock).mock.calls[0][0].where).toEqual({id:"r1",order:{shopId:"nairobi",status:{not:"CANCELED"}}});
+  }
+  expect(tx.actionLog.create.mock.calls[0][0].data).toMatchObject({actorId:"staff",after:{staffId:"seller",directAdmin:true}});
+  expect(tx.branchStockMovement.create.mock.calls[0][0].data).toMatchObject({actorId:"staff",quantityDelta:-1});
+});
+test("the branch flag never grants attendants access to someone else's sale",async()=>{
+  await POST(new Request(request().url+"?branch=1",{method:"POST",body:await request().text()}),{params:Promise.resolve({id:"nairobi"})});
+  expect(tx.receipt.findFirst.mock.calls[0][0].where.OR).toEqual([{issuedById:"staff"},{order:{attendantId:"staff"}}]);
 });

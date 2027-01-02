@@ -6,6 +6,7 @@ type Stock = { quantity: number; product: { id: string; name: string; sku: strin
 type Entry = { receiptLineId: string; source: "INTERNAL" | "EXTERNAL" | "EXCHANGE" | "DAMAGED"; quantity: string; productId: string; externalName: string; note: string };
 
 export default function NairobiStockDialog({ assignedBranchId, retryBranchId, receiptId, impersonateId, onClose, onSaved }: { assignedBranchId?: string; retryBranchId?: string; receiptId: string; impersonateId?: string | null; onClose: () => void; onSaved: () => void }) {
+  const [receiptLabel, setReceiptLabel] = useState("");
   const [branchId, setBranchId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [stock, setStock] = useState<Stock[]>([]);
@@ -33,6 +34,7 @@ export default function NairobiStockDialog({ assignedBranchId, retryBranchId, re
         if (data.allocated) throw new Error("Stock has already been allocated for this receipt.");
         const receiptItems = (data.receipt.order.items as Item[]).filter((item) => !/delivery\s*fee/i.test(item.product.name));
         setRetryVersion(data.retryVersion); if(data.partial) setMessage("Approved SKUs have already been deducted. Only the remaining items are shown."); if (data.reason) setMessage("Rejected — " + data.reason);
+        setReceiptLabel([data.receipt.receiptNumber || data.receipt.order.orderNumber, data.receipt.order.customerName].filter(Boolean).join(" · "));
         setBranchId(id); setItems(receiptItems); setStock(data.stock);
         setEntries(receiptItems.map((item) => ({ receiptLineId: item.id, source: "INTERNAL", quantity: String(item.quantity), productId: data.stock.some((row:Stock)=>row.product.id===item.productId) ? item.productId : "", externalName: "", note: "" })));
       } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Could not load receipt items."); }
@@ -52,6 +54,7 @@ export default function NairobiStockDialog({ assignedBranchId, retryBranchId, re
   return <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="nairobi-stock-title">
     <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-cyan-700 bg-slate-950 p-5 text-slate-100">
       <div className="flex items-center justify-between gap-3"><h2 id="nairobi-stock-title" className="text-xl font-semibold">Deduct stock for receipt</h2><button type="button" onClick={onClose} className="rounded border border-slate-600 px-3 py-1">Close</button></div>
+      {receiptLabel && <p className="mt-2 font-semibold text-cyan-200">{receiptLabel}</p>}
       <p className="mt-2 text-sm text-slate-400">Account for every receipt item. You can split a quantity between internal and external stock by adding another line.</p>
       {items.map(item => <label key={item.id} className="mt-3 block text-sm text-cyan-200">
         <input type="checkbox" checked={kitIds.includes(item.id)} onChange={e=>setKitIds(e.target.checked ? [...kitIds,item.id] : kitIds.filter(id=>id!==item.id))}/> Allocate kit components for {item.product.name} × {item.quantity}
