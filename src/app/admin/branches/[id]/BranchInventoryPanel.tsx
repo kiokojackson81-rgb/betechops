@@ -773,7 +773,7 @@ export default function BranchInventoryPanel({
                   <div>
                     <strong>{entry.product.name}</strong> · {entry.quantity} pieces · {entry.reason.replaceAll("_", " ")}
                     <p className="mt-1 text-slate-300">{entry.explanation}</p>
-                    <a href={entry.photoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-cyan-300 underline">View attached photo</a>
+                    {entry.photoUrl && <a href={entry.photoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-cyan-300 underline">View attached photo</a>}
                   </div>
                   <div className="flex gap-2">
                     <button disabled={saving} onClick={() => void reviewDeduction(entry.id, "APPROVE")} className="rounded-lg bg-rose-400 px-3 py-1 text-slate-950">Approve & deduct</button>

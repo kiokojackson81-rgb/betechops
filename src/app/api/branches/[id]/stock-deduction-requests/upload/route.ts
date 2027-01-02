@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { put } from "@vercel/blob";
-import { requireRole } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
+import { getActorId, requireRole } from "@/lib/api";
 
 export const runtime = "nodejs";
 
@@ -11,9 +12,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "Photo storage is not configured" }, { status: 500 });
   }
   const { id: shopId } = await params;
+  const userId=await getActorId();
+  if (!userId || (auth.role==="ATTENDANT" && !await prisma.userShop.findUnique({where:{userId_shopId:{userId,shopId}}})))
+    return NextResponse.json({error:"Branch assignment required."},{status:403});
   const form = await req.formData();
   const file = form.get("file");
-  if (!(file instanceof File) || !file.type.startsWith("image/")) {
+  if (!(file instanceof File) || !["image/jpeg","image/png","image/webp"].includes(file.type)) {
     return NextResponse.json({ error: "Attach a photo (JPG, PNG, or WEBP)" }, { status: 400 });
   }
   if (file.size > 8 * 1024 * 1024) {

@@ -1,3 +1,4 @@
+import StockReports from "./StockReports";
 import CancelledStockReturns from "./CancelledStockReturns";
 import { stockDeductionBlock } from "@/lib/receiptStockEligibility";
 import Link from "next/link";
@@ -44,7 +45,6 @@ export default async function BranchWorkspacePage({
     receiptLedger,
     approvedLossMovements,
     receiptStockReviews,
-    soldBranchProducts,
   ] = await Promise.all([
     prisma.order.aggregate({
       where: { shopId: branch.id, createdAt: { gte: startOfToday } },
@@ -138,21 +138,14 @@ export default async function BranchWorkspacePage({
       where: { shopId: branch.id },
       select: { receiptId: true, status: true, note: true, acknowledgedAt: true, items: { select: { productId: true, action: true } } },
     }),
-    prisma.branchStockMovement.findMany({
-      where: { shopId: branch.id, type: "SALE" },
-      select: { productId: true },
-      distinct: ["productId"],
-      take: 5000,
-    }),
   ]);
   const receiptAllocationMovements = await prisma.branchStockMovement.findMany({
     where: { shopId: branch.id, reference: { startsWith: "KIT-RECEIPT:" }, quantityDelta: { lt: 0 } },
     select: { productId: true, quantityDelta: true, reference: true, product: { select: { name: true } } },
     take: 5000,
   });
-  const soldBranchProductIds = new Set(soldBranchProducts.map((movement) => movement.productId));
   const lowStockProductIds = inventory
-    .filter((row) => row.quantity <= 1 && soldBranchProductIds.has(row.product.id))
+    .filter((row) => row.quantity <= Math.max(1,row.minStockLevel))
     .map((row) => row.product.id);
   const salesSummary = soldItems.reduce(
     (summary, item) => {
@@ -366,6 +359,7 @@ export default async function BranchWorkspacePage({
       </section>
       {role === "ADMIN" && /mombasa/i.test(`${branch.name} ${branch.location || ""}`) ? <TransferToNairobi branchId={branch.id} stock={inventory} /> : null}
       {(role === "ADMIN" || role === "SUPERVISOR") && /nairobi/i.test(`${branch.name} ${branch.location || ""}`) ? <NairobiAllocationReview branchId={branch.id} /> : null}
+      <StockReports branchId={branch.id} inventory={inventory} />
       <BranchInventoryPanel
         branchId={branch.id}
         initialRows={inventory}

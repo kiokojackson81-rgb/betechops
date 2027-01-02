@@ -21,7 +21,7 @@ export async function PATCH(
 
   if (action === "REJECT") {
     const updated = await prisma.branchStockDeductionRequest.update({
-      where: { id: request.id },
+      where: { id: request.id, status:"PENDING" },
       data: { status: "REJECTED", reviewedById: actorId, reviewedAt: new Date() },
     });
     return NextResponse.json({ request: updated });
@@ -29,6 +29,11 @@ export async function PATCH(
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      const claimed=await tx.branchStockDeductionRequest.updateMany({
+        where:{id:request.id,shopId,status:"PENDING"},
+        data:{status:"APPROVED",reviewedById:actorId,reviewedAt:new Date()},
+      });
+      if (!claimed.count) throw new Error("Already reviewed.");
       await recordBranchStockMovement(tx, {
         shopId,
         productId: request.productId,
@@ -38,10 +43,7 @@ export async function PATCH(
         reference: `STOCK-DEDUCTION:${request.id}`,
         note: `Approved ${request.reason.toLowerCase()} deduction: ${request.explanation}`,
       });
-      return tx.branchStockDeductionRequest.update({
-        where: { id: request.id },
-        data: { status: "APPROVED", reviewedById: actorId, reviewedAt: new Date() },
-      });
+      return tx.branchStockDeductionRequest.findUnique({where:{id:request.id}});
     });
     return NextResponse.json({ request: updated });
   } catch (error) {

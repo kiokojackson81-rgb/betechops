@@ -34,7 +34,12 @@ export async function PATCH(
     where: { stockTakeId: take.id },
   });
   const status = data.data.action === "APPROVE" ? "APPROVED" : "REJECTED";
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    const result = await tx.branchStockTake.updateMany({
+      where:{id:take.id,shopId,status:"PENDING"},
+      data:{status,reviewedById:actorId,reviewedAt:new Date(),reviewNote:data.data.note || null},
+    });
+    if (!result.count) return NextResponse.json({error:"This count was already reviewed."},{status:409});
     if (status === "APPROVED")
       for (const item of items) {
         const delta = item.actualQuantity - item.expectedQuantity;
@@ -49,15 +54,6 @@ export async function PATCH(
             note: `[${item.varianceReason || "COUNT CORRECTION"}] ${item.note || "Approved weekly stock take"}`,
           });
       }
-    await tx.branchStockTake.update({
-      where: { id: take.id },
-      data: {
-        status,
-        reviewedById: actorId,
-        reviewedAt: new Date(),
-        reviewNote: data.data.note || null,
-      },
-    });
+    return NextResponse.json({ok:true});
   });
-  return NextResponse.json({ ok: true });
 }

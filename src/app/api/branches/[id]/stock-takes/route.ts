@@ -9,7 +9,8 @@ const takeSchema = z.object({
     .array(
       z.object({
         productId: z.string().min(1),
-        actualQuantity: z.coerce.number().int().min(0).max(100000),
+        confirmed: z.literal(true),
+        actualQuantity: z.number().int().min(0).max(100000),
         varianceReason: z.string().trim().max(100).optional(),
         note: z.string().trim().max(500).optional(),
       }),
@@ -44,32 +45,17 @@ export async function POST(
       { error: "You are not assigned to this branch" },
       { status: 403 },
     );
-  const productIds = [
-    ...new Set(data.data.items.map((item) => item.productId)),
-  ];
-  const balances = await prisma.branchInventory.findMany({
-    where: { shopId, productId: { in: productIds } },
-    select: { productId: true, quantity: true },
-  });
-  if (balances.length !== productIds.length)
-    return NextResponse.json(
-      { error: "Stock take must use branch inventory products" },
-      { status: 400 },
-    );
-  const quantityByProduct = new Map(
-    balances.map((row) => [row.productId, row.quantity]),
-  );
-  const invalidVariance = data.data.items.find(
-    (item) =>
-      item.actualQuantity !== quantityByProduct.get(item.productId) &&
-      !item.varianceReason,
-  );
-  if (invalidVariance)
-    return NextResponse.json(
-      { error: "Choose a variance reason for every difference" },
-      { status: 400 },
-    );
-  const stockTake = await prisma.$transaction(async (tx) => {
+  const items = data.data.items;
+  const ids = new Set(items.map(i=>i.productId));
+  if (ids.size !== items.length) return NextResponse.json({error:"Submit each product once."},{status:400});
+  return prisma.$transaction(async tx=>{
+    const stock = await tx.branchInventory.findMany({
+      where:{shopId},select:{productId:true,quantity:true,product:{select:{lastBuyingPrice:true,name:true,sku:true}}},
+    });
+    if (stock.length !== ids.size || stock.some(row=>!ids.has(row.productId))) {
+      return NextResponse.json({error:"The product list changed. Refresh and check every product."},{status:409});
+    }
+    const quantityByProduct = new Map(stock.map(row=>[row.productId,row.quantity]));
     const created = await tx.branchStockTake.create({
       data: { shopId, submittedById: actorId, note: data.data.note },
     });
@@ -83,7 +69,10 @@ export async function POST(
         note: item.note || null,
       })),
     });
-    return created;
+    await tx.actionLog.create({data:{
+      actorId,entity:"BranchStockTake",entityId:created.id,action:"COUNT",
+      after:{shopId,products:stock.map(row=>({id:row.productId,...row.product}))},
+    }});
+    return NextResponse.json({ok:true,stockTake:created,differences:items.filter(i=>i.actualQuantity!==quantityByProduct.get(i.productId)).length},{status:201});
   });
-  return NextResponse.json({ ok: true, stockTake }, { status: 201 });
 }

@@ -1,5 +1,5 @@
 "use client";
-import NairobiStockDialog from "@/components/NairobiStockDialog";
+import StockIncidentForm from "@/components/StockIncidentForm";
 import CatalogueRestock from "./CatalogueRestock";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -11,7 +11,7 @@ type Product = {
   available?: number;
 };
 type Line = { productId: string; quantity: string };
-type StockSection = "deduct" | "weekly" | "available" | "restock" | "deduction";
+type StockSection = "reviews" | "low" | "deduct" | "weekly" | "available" | "restock" | "deduction";
 type Movement = {
   id: string;
   productId: string;
@@ -24,7 +24,7 @@ type Movement = {
 };
 type Props = {
   branch: { id: string; name: string };
-  inventory: Array<{ id: string; quantity: number; product: Product }>;
+  inventory: Array<{ id: string; quantity: number; minStockLevel?: number; product: Product }>;
   products: Product[];
   pendingProducts: Product[];
   receipts: Array<{
@@ -48,6 +48,7 @@ type Props = {
   cancellationNotices: Array<{ reference: string; customerName: string; cancelledAt: string }>;
   nairobiAllocationNotices: Array<{ reference: string; customerName: string; allocatedAt: string; expiresAt: string }>;
   transferNotices: Array<{ id: string; reference: string; productName: string; quantity: number; transferredAt: string; note: string | null }>;
+  reviews?: React.ReactNode;
   nairobiAllocation?: boolean;
   defaultSection: "available" | "deduct";
   catalogueRestock: boolean;
@@ -67,6 +68,7 @@ export default function StockManagementClient({
   cancellationNotices,
   nairobiAllocationNotices,
   transferNotices,
+  reviews,
   nairobiAllocation,
   defaultSection,
   catalogueRestock,
@@ -92,7 +94,8 @@ export default function StockManagementClient({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<StockSection>(
-    sectionParam === "deduct" || sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock" || sectionParam === "deduction"
+    sectionParam === "reviews" && reviews ? "reviews" : sectionParam === "low" ? "low" :
+    (sectionParam === "deduct" && !nairobiAllocation) || sectionParam === "weekly" || sectionParam === "available" || sectionParam === "restock" || sectionParam === "deduction"
       ? sectionParam
       : defaultSection,
   );
@@ -106,19 +109,9 @@ export default function StockManagementClient({
   ]);
   const [restockNote, setRestockNote] = useState("");
   const [restockSearch, setRestockSearch] = useState("");
-  const [deductionProductId, setDeductionProductId] = useState("");
-  const [deductionQuantity, setDeductionQuantity] = useState("1");
-  const [deductionReason, setDeductionReason] = useState("DAMAGED");
-  const [deductionExplanation, setDeductionExplanation] = useState("");
-  const [deductionPhoto, setDeductionPhoto] = useState<File | null>(null);
-  const [weeklyCounts, setWeeklyCounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      inventory.map((row) => [row.product.id, String(row.quantity)]),
-    ),
-  );
-  const [weeklyReasons, setWeeklyReasons] = useState<Record<string, string>>(
-    {},
-  );
+  const [weeklyCounts, setWeeklyCounts] = useState<Record<string,string>>({});
+  const [confirmed, setConfirmed] = useState<Record<string,boolean>>({});
+  const lowStock = inventory.filter(row=>row.quantity <= Math.max(1,row.minStockLevel ?? 0));
   const [weeklyNote, setWeeklyNote] = useState("");
   const [visibleCancellationNotices, setVisibleCancellationNotices] = useState(cancellationNotices);
   const [visibleNairobiAllocationNotices, setVisibleNairobiAllocationNotices] = useState(nairobiAllocationNotices);
@@ -174,6 +167,7 @@ export default function StockManagementClient({
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [branch.id]);
   const selectSection = (section: StockSection) => {
+    setMessage("");
     setActiveSection(section);
     const url = new URL(window.location.href);
     url.searchParams.set("section", section);
@@ -352,66 +346,24 @@ export default function StockManagementClient({
     const query = suffix ? `${suffix}&print=1` : "?print=1";
     window.open(`/api/branches/${branch.id}/inventory/pdf${query}`, "_blank", "noopener,noreferrer");
   };
-  async function submitDeductionRequest() {
-    const quantity = Number(deductionQuantity);
-    if (!deductionProductId || !Number.isInteger(quantity) || quantity < 1 || deductionExplanation.trim().length < 8 || !deductionPhoto) {
-      return setMessage("Select stock, enter quantity, explanation, and attach a photo.");
-    }
+  async function submitWeeklyCount() {
+    const items = inventory.map(({product}) => ({
+      productId: product.id, confirmed: confirmed[product.id] === true,
+      actualQuantity: weeklyCounts[product.id]?.trim() ? Number(weeklyCounts[product.id]) : NaN,
+    }));
+    if (!items.length || items.some(i => !i.confirmed || !Number.isInteger(i.actualQuantity) || i.actualQuantity < 0))
+      return setMessage("Enter and tick each count, including zero when there is no stock.");
     setBusy(true);
     try {
-      const form = new FormData();
-      form.append("file", deductionPhoto);
-      const upload = await fetch(`/api/branches/${branch.id}/stock-deduction-requests/upload${suffix}`, { method: "POST", body: form });
-      const uploadData = await upload.json();
-      if (!upload.ok) throw new Error(uploadData.error || "Could not upload photo");
-      const response = await fetch(`/api/branches/${branch.id}/stock-deduction-requests${suffix}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ productId: deductionProductId, quantity, reason: deductionReason, explanation: deductionExplanation, photoUrl: uploadData.url }),
+      const response = await fetch("/api/branches/"+branch.id+"/stock-takes"+suffix, {
+        method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({items,note:weeklyNote}),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not submit stock deduction request");
-      setMessage("Stock deduction request sent to admin for approval. Stock has not changed.");
-      setDeductionProductId(""); setDeductionQuantity("1"); setDeductionExplanation(""); setDeductionPhoto(null);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not submit stock deduction request");
-    } finally { setBusy(false); }
-  }
-  async function submitWeeklyCount() {
-    const items = inventory.map((row) => ({
-      productId: row.product.id,
-      actualQuantity: Number(weeklyCounts[row.product.id]),
-      varianceReason: weeklyReasons[row.product.id] || undefined,
-    }));
-    if (
-      items.some(
-        (item) =>
-          !Number.isInteger(item.actualQuantity) || item.actualQuantity < 0,
-      )
-    )
-      return setMessage("Enter a valid physical count for every product.");
-    if (
-      items.some(
-        (item) =>
-          item.actualQuantity !==
-            inventory.find((row) => row.product.id === item.productId)
-              ?.quantity && !item.varianceReason,
-      )
-    )
-      return setMessage("Choose a reason for every stock variance.");
-    setBusy(true);
-    const r = await fetch(`/api/branches/${branch.id}/stock-takes${suffix}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ items, note: weeklyNote }),
-    });
-    const d = await r.json();
-    setBusy(false);
-    setMessage(
-      r.ok
-        ? "Weekly stock take submitted for admin approval. Stock has not changed."
-        : d.error || "Could not submit weekly stock take",
-    );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not submit counts");
+      setWeeklyCounts({}); setConfirmed({}); setWeeklyNote("");
+      setMessage("Weekly count sent for admin review. " + result.differences + (result.differences===1 ? " product differs" : " products differ") + " from the recorded quantities.");
+    } catch(e) { setMessage(e instanceof Error ? e.message : "Could not submit counts"); }
+    finally { setBusy(false); }
   }
   const selectedReceipt = receipts.find((receipt) => receipt.id === receiptId);
   const selectedCorrectionReview = receiptStockReviews.find((review) => review.receiptId === receiptId);
@@ -462,11 +414,13 @@ export default function StockManagementClient({
       >
         {(
           [
-            ["deduct", "Deduct stock"],
-            ["weekly", "Weekly stock take"],
-            ["available", `Available ${branch.name} stock`],
-            ["restock", "Request restock"],
-            ["deduction", "Report loss / damage"],
+            ...(reviews ? [["reviews","Nairobi receipt stock reviews"]] : []),
+            ["available","Available stock"],
+            ["low","Low stock (" + lowStock.length + ")"],
+            ...(nairobiAllocation ? [] : [["deduct","Deduct stock"]]),
+            ["weekly","Weekly stock take"],
+            ["restock","Request restock"],
+            ["deduction","Report loss / damage / exchange"],
           ] as Array<[StockSection, string]>
         ).map(([section, label]) => (
           <button
@@ -495,14 +449,18 @@ export default function StockManagementClient({
         <p className="mt-1 text-sm text-slate-300">An administrator returned stock from a receipt. Open it below, select the correct branch stock, then submit the corrected deduction for review.</p>
         <div className="mt-3 space-y-2">{receiptStockReviews.map((review) => <div key={review.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950 p-3"><div><p className="font-semibold text-white">Receipt stock correction</p><p className="text-sm text-slate-300">{review.note || "No reason supplied by admin."}</p></div><button type="button" disabled={busy} onClick={() => startReceiptCorrection(review.id)} className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">Correct deduction</button></div>)}</div>
       </section> : null}
-      {activeSection === "deduct" && nairobiAllocation && !selectedCorrectionReview ? <section className="rounded-3xl border border-white/10 p-5">
-        <h2 className="text-xl font-semibold">Deduct remaining receipt items</h2>
-        <select className="mt-4 w-full rounded-xl bg-slate-950 p-3" value={receiptId} onChange={e=>setReceiptId(e.target.value)}>
-          <option value="">Select your printed receipt</option>
-          {receipts.map(r=><option key={r.id} value={r.id}>{r.receiptNumber ?? r.order.orderNumber} — {r.order.customerName}</option>)}
-        </select>
-        {receiptId && <NairobiStockDialog assignedBranchId={branch.id} receiptId={receiptId} onClose={()=>setReceiptId("")} onSaved={()=>window.location.reload()} />}
-      </section> : activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
+      {activeSection === "reviews" && reviews}
+      {activeSection === "low" && <section className="space-y-3 rounded-3xl border border-amber-400/30 bg-slate-900 p-5">
+        <h2 className="text-xl font-semibold">Low stock</h2>
+        <p className="text-sm text-slate-400">Products at or below the minimum level, including out-of-stock items.</p>
+        {!lowStock.length && <p>No products are running low.</p>}
+        {lowStock.map(row=><div key={row.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-slate-950 p-3">
+          <span>{row.product.name} · {row.product.sku}</span>
+          <strong className="text-amber-300">{row.quantity} available · minimum {Math.max(1,row.minStockLevel ?? 0)}</strong>
+        </div>)}
+        <button onClick={()=>selectSection("restock")} className="rounded-xl bg-cyan-300 px-4 py-2 text-slate-950">Request restock</button>
+      </section>}
+      {activeSection === "deduct" ? <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">
           Deduct stock from a receipt
         </h2>
@@ -737,7 +695,7 @@ export default function StockManagementClient({
       <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold">Available {branch.name} stock</h2>
+            <h2 className="text-xl font-semibold">Available stock</h2>
             <p className="mt-1 text-sm text-slate-400">
               Open any product to see only its own receipt sales, supplies,
               adjustments, and incidents.
@@ -818,65 +776,21 @@ export default function StockManagementClient({
       {activeSection === "weekly" ? <section className="rounded-3xl border border-violet-400/20 bg-slate-900/70 p-5">
         <h2 className="text-xl font-semibold">Weekly stock take</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Count physical stock weekly. Differences are sent to admin for
-          approval; this does not change stock automatically.
+          Enter the physical count for each product and tick to confirm. Use zero for empty stock. Admin reviews any differences before stock changes.
         </p>
-        <div className="mt-3 space-y-2">
-          {inventory.map((row) => {
-            const actual = weeklyCounts[row.product.id] ?? "";
-            const differs = Number(actual) !== row.quantity;
-            return (
-              <div
-                key={row.id}
-                className="grid gap-2 rounded-xl bg-slate-950 p-3 md:grid-cols-[1fr_130px_220px]"
-              >
-                <span>
-                  <strong>{row.product.name}</strong>
-                  <small className="ml-2 text-slate-400">
-                    System: {row.quantity}
-                  </small>
-                </span>
-                <input
-                  min="0"
-                  type="number"
-                  value={actual}
-                  onChange={(e) =>
-                    setWeeklyCounts((counts) => ({
-                      ...counts,
-                      [row.product.id]: e.target.value,
-                    }))
-                  }
-                  aria-label={`Physical count for ${row.product.name}`}
-                  className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2"
-                />
-                {differs ? (
-                  <select
-                    value={weeklyReasons[row.product.id] ?? ""}
-                    onChange={(e) =>
-                      setWeeklyReasons((reasons) => ({
-                        ...reasons,
-                        [row.product.id]: e.target.value,
-                      }))
-                    }
-                    className="rounded-lg border border-white/15 bg-slate-900 px-3 py-2"
-                  >
-                    <option value="">Reason for variance</option>
-                    <option value="COUNTING_ERROR">Counting error</option>
-                    <option value="DAMAGE">Damage</option>
-                    <option value="DEFECTIVE">Defective</option>
-                    <option value="RETURN_EXCHANGE">Return / exchange</option>
-                    <option value="THEFT_LOSS_SUSPECTED">
-                      Theft / loss suspected
-                    </option>
-                    <option value="OTHER">Other</option>
-                  </select>
-                ) : (
-                  <span className="text-sm text-emerald-300">
-                    Matches system
-                  </span>
-                )}
-              </div>
-            );
+        <p className="my-3 text-cyan-300">{inventory.filter(r=>confirmed[r.product.id]).length} of {inventory.length} checked</p>
+        <div className="space-y-2">
+          {inventory.map(({product})=>{
+            const id=product.id;
+            const value=weeklyCounts[id] ?? "";
+            return <div key={id} className="grid items-center gap-3 rounded-xl bg-slate-950 p-3 sm:grid-cols-[1fr_130px_120px]">
+              <label htmlFor={"count-"+id}>{product.name} · {product.sku}</label>
+              <input id={"count-"+id} type="number" min="0" step="1" placeholder="Count" value={value}
+                className="w-full rounded-lg border border-slate-600 bg-slate-900 p-2"
+                onChange={e=>{setWeeklyCounts({...weeklyCounts,[id]:e.target.value});setConfirmed({...confirmed,[id]:false});}}/>
+              <label><input type="checkbox" checked={!!confirmed[id]} disabled={!value || !Number.isInteger(Number(value)) || Number(value)<0}
+                onChange={e=>setConfirmed({...confirmed,[id]:e.target.checked})}/> Checked</label>
+            </div>;
           })}
         </div>
         <input
@@ -886,7 +800,7 @@ export default function StockManagementClient({
           className="mt-3 w-full rounded-xl border border-white/15 bg-slate-950 p-3"
         />
         <button
-          disabled={busy || !inventory.length}
+          disabled={busy || !inventory.length || inventory.some(r=>!confirmed[r.product.id])}
           onClick={() => void submitWeeklyCount()}
           className="mt-3 rounded-xl bg-violet-300 px-4 py-2 font-semibold text-slate-950"
         >
@@ -1012,22 +926,8 @@ export default function StockManagementClient({
           </button>
         </div>
       </section> : null}
-      {activeSection === "deduction" ? <section className="rounded-3xl border border-rose-400/25 bg-slate-900/70 p-5">
-        <h2 className="text-xl font-semibold">Report stock loss, damage or exchange</h2>
-        <p className="mt-1 text-sm text-slate-400">Stock is deducted only after an admin approves this request.</p>
-        <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <select value={deductionProductId} onChange={(event) => setDeductionProductId(event.target.value)} className="rounded-xl border border-white/15 bg-slate-950 p-3">
-            <option value="">Select affected product</option>
-            {inventory.filter((row) => row.quantity > 0).map((row) => <option key={row.id} value={row.product.id}>{row.product.name} ({row.quantity} available)</option>)}
-          </select>
-          <input type="number" min="1" value={deductionQuantity} onChange={(event) => setDeductionQuantity(event.target.value)} placeholder="Quantity to deduct" className="rounded-xl border border-white/15 bg-slate-950 p-3" />
-          <select value={deductionReason} onChange={(event) => setDeductionReason(event.target.value)} className="rounded-xl border border-white/15 bg-slate-950 p-3">
-            <option value="DAMAGED">Damaged</option><option value="FAULTY">Faulty / defective</option><option value="LOSS">Loss / missing stock</option><option value="EXCHANGE">Customer exchange</option><option value="EXPIRED">Expired / obsolete</option><option value="OTHER">Other</option>
-          </select>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setDeductionPhoto(event.target.files?.[0] ?? null)} className="rounded-xl border border-white/15 bg-slate-950 p-3 text-sm" />
-        </div>
-        <textarea value={deductionExplanation} onChange={(event) => setDeductionExplanation(event.target.value)} placeholder="Explain what happened, where, and any customer or delivery reference" className="mt-3 min-h-28 w-full rounded-xl border border-white/15 bg-slate-950 p-3" />
-        <button type="button" disabled={busy} onClick={() => void submitDeductionRequest()} className="mt-3 rounded-xl bg-rose-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50">Submit for admin approval</button>
+      {activeSection === "deduction" ? <section>
+        <StockIncidentForm branchId={branch.id} inventory={inventory} />
         {deductionRequests.length ? <p className="mt-3 text-sm text-slate-400">Your recent deduction requests: {deductionRequests.map((request) => `${request.reason} × ${request.quantity} (${request.status.toLowerCase()})`).join(" · ")}</p> : null}
       </section> : null}
       {message && (
