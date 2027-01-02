@@ -64,20 +64,6 @@ const VOICE_PRESENCE_ROUTING_WINDOW_MS = 90 * 1000;
 const VOICE_ACTIVE_CALL_STALE_MS = 15 * 60 * 1000;
 const DEFAULT_VOICE_STICKY_OWNER_DAYS = 60;
 
-function isRoutingBlockingVoiceStatus(status: string | null | undefined) {
-  return [
-    "queued",
-    "ringing",
-    "initiated",
-    "dialing",
-    "in_progress",
-    "answered",
-    "connected",
-    "processing",
-    "transferred",
-  ].includes(safeString(status).toLowerCase());
-}
-
 function isVoiceWebrtcEnabled() {
   return (
     String(process.env.NEXT_PUBLIC_VOICE_WEBRTC_ENABLED || "")
@@ -606,37 +592,23 @@ async function buildVoiceTargets(): Promise<
         where: {
           assignedToId: { in: userIds },
           updatedAt: { gte: activeCallCutoff },
-          OR: [
-            { isActive: true },
-            {
-              status: {
-                in: [
-                  "queued",
-                  "ringing",
-                  "initiated",
-                  "dialing",
-                  "in_progress",
-                  "answered",
-                  "connected",
-                  "processing",
-                  "transferred",
-                ],
-              },
-            },
-          ],
+          // A finished call keeps its "answered" outcome, often without an end timestamp.
+          // Only live sessions can block the next inbound call.
+          isActive: true,
+          endedAt: null,
         },
         select: {
           id: true,
           assignedToId: true,
           isActive: true,
-          status: true,
+          endedAt: true,
         },
       })
     : [];
   const activeCallByUserId = new Map<string, string>();
   for (const call of activeCalls) {
     if (!call.assignedToId) continue;
-    if (!call.isActive && !isRoutingBlockingVoiceStatus(call.status)) continue;
+    if (!call.isActive || call.endedAt) continue;
     if (!activeCallByUserId.has(call.assignedToId)) {
       activeCallByUserId.set(call.assignedToId, call.id);
     }
